@@ -1,0 +1,123 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-dark: #15161A;
+    --paper-manila: #E8D9B5;
+    --paper-manila-dark: #DECFA5;
+    --stamp-red: #C0392B;
+    --badge-gold: #C9A227;
+    --fair-teal: #2BB3A3;
+  }
+
+  body {
+    background-color: #15161A;
+    color: #F3F4F6;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+.font-typewriter {
+  font-family: 'Special Elite', 'Courier New', Courier, monospace;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Paper and Noir Effects */
+.bg-manila {
+  background-color: #E8D9B5;
+  background-image: radial-gradient(#d6c59b 0.75px, transparent 0.75px), radial-gradient(#d6c59b 0.75px, #E8D9B5 0.75px);
+  background-size: 30px 30px;
+  background-position: 0 0, 15px 15px;
+}
+
+.manila-card {
+  background-color: #E8D9B5;
+  color: #1a1a1e;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  border-top: 3px solid #DECFA5;
+}
+
+.corkboard-pattern {
+  background-color: #241c15;
+  background-image: radial-gradient(#2d231a 1.2px, transparent 1.2px), radial-gradient(#1c1611 1.2px, #241c15 1.2px);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+/* Rubber Stamp Styling */
+.stamp {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  border-radius: 4px;
+  mask-image: radial-gradient(circle, rgba(0,0,0,1) 75%, rgba(0,0,0,0.6) 100%);
+  user-select: none;
+}
+
+.stamp-rejected {
+  border: 4px solid #C0392B;
+  color: #C0392B;
+  text-shadow: 0 0 1px rgba(192, 57, 43, 0.5);
+  box-shadow: inset 0 0 0 2px rgba(192, 57, 43, 0.2), 0 0 12px rgba(192, 57, 43, 0.3);
+  transform: rotate(-6deg);
+}
+
+.stamp-approved {
+  border: 4px solid #2BB3A3;
+  color: #2BB3A3;
+  text-shadow: 0 0 1px rgba(43, 179, 163, 0.5);
+  box-shadow: inset 0 0 0 2px rgba(43, 179, 163, 0.2), 0 0 12px rgba(43, 179, 163, 0.3);
+  transform: rotate(-3deg);
+}
+
+.stamp-closed {
+  border: 5px solid #C9A227;
+  color: #C9A227;
+  font-size: 1.5rem;
+  text-shadow: 0 0 2px rgba(201, 162, 39, 0.6);
+  box-shadow: inset 0 0 0 2px rgba(201, 162, 39, 0.2), 0 0 16px rgba(201, 162, 39, 0.4);
+  transform: rotate(-8deg);
+}
+
+/* Pushpin graphic */
+.pushpin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e74c3c, #962d22);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  position: relative;
+}
+
+.pushpin::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2px;
+  height: 5px;
+  background: #7f8c8d;
+  box-shadow: 1px 1px 2px rgba(0,0,0,0.4);
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #15161A;
+}
+::-webkit-scrollbar-thumb {
+  background: #374151;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #4B5563;
+}
