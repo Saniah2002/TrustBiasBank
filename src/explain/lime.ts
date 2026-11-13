@@ -1,16 +1,20 @@
 /**
- * LIME (Local Interpretable Model-agnostic Explanations)
- * Perturb 500 samples around the applicant, weight by proximity kernel,
- * and fit a weighted linear surrogate model.
+ * LIME (Local Interpretable Model-agnostic Explanations), tabular version.
+ * Each of the 7 features is an on/off "interpretable" switch: ON keeps the applicant's own value,
+ * OFF swaps in the value of a random typical applicant. We sample 500 such perturbations, weight
+ * them by how close they are to the real applicant (proximity kernel), and fit a weighted linear
+ * surrogate. A negative weight means the applicant's OWN value of that feature pulls the score down.
  */
 
-import { Applicant, LimeWeight, ZipCode } from '../types';
-import { TrustScoreModel, DEFAULT_FEATURE_STATS } from '../model/trustScoreModel';
-import { SeededRandom, EAST_ZIPS, WEST_ZIPS, isEastDistrict } from '../data/generator';
+import { Applicant, LimeWeight } from '../types';
+import { TrustScoreModel } from '../model/trustScoreModel';
+import { SeededRandom } from '../data/generator';
+import { featureLabel } from './caseCause';
 
 export interface LimeResult {
-  weights: LimeWeight[];
+  weights: LimeWeight[];      // all features, sorted by absolute weight
   topFeature: string;
+  topNegativeFeature: string | null;
   r2Score: number;
   agreementWithShap: boolean;
   explanationText: string;
@@ -20,33 +24,13 @@ export function computeLime(
   applicant: Applicant,
   model: TrustScoreModel,
   numPerturbations: number = 500,
-  seed: number = 7
+  seed: number = 7,
+  shapTopNegative: string | null = null,
+  background: Applicant[] = []
 ): LimeResult {
   const rng = new SeededRandom(seed);
-  const s = DEFAULT_FEATURE_STATS;
 
-  // Applicant feature vector
-  const x0 = [
-    (applicant.income - s.incomeMean) / s.incomeStd,
-    (applicant.credit_score - s.creditMean) / s.creditStd,
-    (applicant.debt_to_income - s.dtiMean) / s.dtiStd,
-    (applicant.years_employed - s.empMean) / s.empStd,
-    (applicant.loan_amount - s.loanMean) / s.loanStd,
-    (applicant.age - s.ageMean) / s.ageStd,
-    isEastDistrict(applicant.zip_code) ? 1.0 : -0.25,
-  ];
-
-  const featureLabels = [
-    'Annual Income',
-    'Credit Score',
-    'Debt-to-Income',
-    'Years Employed',
-    'Loan Amount',
-    'Applicant Age',
-    'Zip Code (East District)',
-  ];
-
-  const featureKeys = [
+  const featureKeys: Array<keyof Applicant> = [
     'income',
     'credit_score',
     'debt_to_income',
@@ -55,61 +39,50 @@ export function computeLime(
     'age',
     'zip_code',
   ];
+  const featureLabels = featureKeys.map(k => featureLabel(k as string));
+  const pool = background.length > 0 ? background.slice(0, 200) : [applicant];
 
-  const d = x0.length;
+  const d = featureKeys.length;
   const X_samples: number[][] = [];
   const y_targets: number[] = [];
   const weights: number[] = [];
 
-  // Kernel width sigma
+  // Kernel width (as in the reference LIME implementation): 0.75 * sqrt(d)
   const kernelWidth = Math.sqrt(d) * 0.75;
 
   for (let k = 0; k < numPerturbations; k++) {
-    // Perturb features
-    const perturbedFeatures: number[] = [];
-    let distSq = 0;
-
-    for (let j = 0; j < d - 1; j++) {
-      const delta = rng.normal(0, 0.45);
-      const val = x0[j] + delta;
-      perturbedFeatures.push(val);
-      distSq += delta * delta;
+    // Choose how many features to switch off (1..d), then which ones
+    const z = new Array(d).fill(1);
+    if (k > 0) {
+      const numOff = rng.randint(1, d);
+      const idx = Array.from({ length: d }, (_, i) => i);
+      for (let i = d - 1; i > 0; i--) {
+        const j = rng.randint(0, i);
+        const t = idx[i];
+        idx[i] = idx[j];
+        idx[j] = t;
+      }
+      for (let i = 0; i < numOff; i++) z[idx[i]] = 0;
     }
 
-    // Zip code flip perturbation (25% chance of flipping district)
-    let pZip: ZipCode;
-    const flipZip = rng.next() < 0.28;
-    if (flipZip) {
-      pZip = isEastDistrict(applicant.zip_code)
-        ? rng.choice(WEST_ZIPS)
-        : rng.choice(EAST_ZIPS);
-    } else {
-      pZip = applicant.zip_code;
+    // Average the model over several donors so the switched-off features look "typical"
+    const donorsPerSample = 8;
+    let targetPred = 0;
+    for (let r = 0; r < donorsPerSample; r++) {
+      const donor = pool[rng.randint(0, pool.length - 1)];
+      const pApplicant: Applicant = { ...applicant };
+      for (let j = 0; j < d; j++) {
+        if (z[j] === 0) {
+          (pApplicant as any)[featureKeys[j]] = donor[featureKeys[j]];
+        }
+      }
+      targetPred += model.predictRaw(pApplicant) / donorsPerSample;
     }
+    const numOffNow = z.filter(v => v === 0).length;
+    const dist = Math.sqrt(numOffNow);
+    const weight = Math.exp(-(dist * dist) / (kernelWidth * kernelWidth));
 
-    const zipVal = isEastDistrict(pZip) ? 1.0 : -0.25;
-    perturbedFeatures.push(zipVal);
-    const zipDelta = zipVal - x0[d - 1];
-    distSq += zipDelta * zipDelta;
-
-    // Convert back to synthetic applicant to query model
-    const pApplicant: Applicant = {
-      ...applicant,
-      income: Math.round(perturbedFeatures[0] * s.incomeStd + s.incomeMean),
-      credit_score: Math.round(perturbedFeatures[1] * s.creditStd + s.creditMean),
-      debt_to_income: Math.round((perturbedFeatures[2] * s.dtiStd + s.dtiMean) * 100) / 100,
-      years_employed: Math.max(0, Math.round(perturbedFeatures[3] * s.empStd + s.empMean)),
-      loan_amount: Math.round(perturbedFeatures[4] * s.loanStd + s.loanMean),
-      age: Math.round(perturbedFeatures[5] * s.ageStd + s.ageMean),
-      zip_code: pZip,
-    };
-
-    const targetPred = model.predictProbability(pApplicant);
-
-    // Exponential smoothing kernel weight
-    const weight = Math.exp(-distSq / (2 * kernelWidth * kernelWidth));
-
-    X_samples.push(perturbedFeatures);
+    X_samples.push(z);
     y_targets.push(targetPred);
     weights.push(weight);
   }
@@ -135,7 +108,7 @@ export function computeLime(
   // Covariance matrix and cross-covariance vector
   const XtWX: number[][] = Array.from({ length: d }, () => new Array(d).fill(0));
   const XtWy: number[] = new Array(d).fill(0);
-  const lambda = 0.15; // Ridge regularization
+  const lambda = 0.01; // Ridge regularization
 
   for (let k = 0; k < numPerturbations; k++) {
     const w = weights[k];
@@ -185,17 +158,30 @@ export function computeLime(
   // Sort by absolute importance
   limeWeights.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
 
-  const topNegative = limeWeights.find(w => w.direction === 'negative');
-  const agreementWithShap = topNegative?.feature === 'zip_code';
+  const topNegative = limeWeights.find(w => w.direction === 'negative') || null;
+  const limeKey = topNegative?.feature ?? null;
+  const agreementWithShap = !!limeKey && limeKey === shapTopNegative;
+  const firstName = applicant.name.split(' ')[0];
+
+  let explanationText: string;
+  if (!shapTopNegative || !limeKey) {
+    explanationText = limeKey
+      ? `LIME's strongest negative factor for ${firstName} is ${featureLabel(limeKey)}.`
+      : `LIME found no factor pushing ${firstName} toward rejection.`;
+  } else if (agreementWithShap) {
+    explanationText = `SHAP and LIME agree: ${featureLabel(limeKey)} is the #1 reason pushing ${firstName} toward rejection.`;
+  } else {
+    explanationText = `SHAP and LIME disagree: SHAP points to ${featureLabel(shapTopNegative)}, LIME points to ${featureLabel(limeKey)}. ` +
+      `LIME only measures how the score reacts to small nudges around ${firstName}'s own numbers, while SHAP compares ${firstName} with typical past applicants, so a feature can be a big gap from average (SHAP) yet have a gentle local slope (LIME).`;
+  }
 
   return {
     weights: limeWeights,
     topFeature: limeWeights[0].label,
+    topNegativeFeature: limeKey,
     r2Score: Math.round(r2Score * 100) / 100,
     agreementWithShap,
-    explanationText: agreementWithShap
-      ? 'SHAP and LIME agree: Zip code is the #1 reason pushing Maria into rejection.'
-      : 'LIME highlights local sensitivity: Zip code has the strongest negative gradient.',
+    explanationText,
   };
 }
 

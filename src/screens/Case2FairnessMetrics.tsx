@@ -15,6 +15,10 @@ import { TrustScoreModel } from '../model/trustScoreModel';
 import { evaluateFairness } from '../fairness/metrics';
 import { ExplainerBox } from '../components/ExplainerBox';
 import { TermsTooltip } from '../components/TermsTooltip';
+import { NeedleGauge } from '../components/Charts';
+
+// Statistical parity counts as passing when approval rates are within 10 percentage points
+const SPD_TOLERANCE = 0.10;
 
 interface Case2FairnessMetricsProps {
   applicant: Applicant;
@@ -43,14 +47,21 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
     onSolveCase2();
   };
 
-  // Needle angle for 80% meter (0 to 1.2 scale, mapped to -90deg to +90deg)
-  const needleAngle = Math.min(90, Math.max(-90, (report.disparateImpact - 0.6) * 150));
+  const firstName = applicant.name.split(' ')[0];
+  const n = report.totalEvaluated;
+  const diGap = Math.abs(0.8 - report.disparateImpact);
+  const spdPoints = Math.abs(report.statisticalParityDiff * 100);
+  const spdPassed = Math.abs(report.statisticalParityDiff) <= SPD_TOLERANCE;
+  const eodPoints = Math.abs(report.equalOpportunityDiff * 100);
+  const lowerSpdGroup = report.statisticalParityDiff < 0 ? 'Group B' : 'Group A';
+  const lowerTprGroup = report.equalOpportunityDiff < 0 ? 'Group B' : 'Group A';
+  const higherTprGroup = lowerTprGroup === 'Group B' ? 'Group A' : 'Group B';
 
   return (
     <div className="max-w-7xl mx-auto py-6 px-4 space-y-6 animate-in fade-in">
       <ExplainerBox
         title="What's happening here?"
-        summary={`${applicant.name} was rejected, but is this just an isolated individual outcome or symptom of systemic bias? To find out, we evaluate TrustScore AI against the EEOC 80% Rule across all 2,000 historical bank applicants. Group B is approved only ~${(report.groupBApprovalRate * 100).toFixed(0)}% of the time compared to ~${(report.groupAApprovalRate * 100).toFixed(0)}% for Group A.`}
+        summary={`${applicant.name} was rejected, but is this an isolated outcome or a symptom of systemic bias? To find out, we evaluate TrustScore AI against the EEOC 80% Rule on the ${n} held-out test applicants it never saw during training. Group B is approved ${(report.groupBApprovalRate * 100).toFixed(1)}% of the time compared to ${(report.groupAApprovalRate * 100).toFixed(1)}% for Group A.`}
         whyItMatters="In US anti-discrimination law (EEOC), an algorithm that produces a disparate impact ratio below 0.80 (four-fifths) is considered prima facie evidence of adverse impact, even if unintentional."
       />
 
@@ -109,7 +120,7 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
               <span className="font-typewriter text-xs font-bold text-neutral-800 uppercase tracking-wider">
                 <TermsTooltip term="80% rule" /> (Four-Fifths) Gauge
               </span>
-              <span className={`stamp text-[10px] px-1.5 py-0.5 font-bold ${
+              <span className={`stamp text-[0.625rem] px-1.5 py-0.5 font-bold ${
                 report.disparateImpactPassed ? 'stamp-approved' : 'stamp-rejected'
               }`}>
                 {report.disparateImpactPassed ? 'PASS' : 'FAIL'}
@@ -118,15 +129,8 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
 
             {/* Dial Visualization */}
             <div className="flex flex-col items-center my-4">
-              <div className="relative w-48 h-28 overflow-hidden flex items-end justify-center">
-                {/* Arc Background */}
-                <div className="w-48 h-48 rounded-full border-[14px] border-neutral-300 border-t-red-700 border-r-teal-600 rotate-[-45deg] relative" />
-                {/* Needle */}
-                <div
-                  className="absolute bottom-0 w-1.5 h-20 bg-neutral-950 rounded-full origin-bottom transition-transform duration-700 shadow-md"
-                  style={{ transform: `rotate(${needleAngle}deg)` }}
-                />
-                <div className="absolute bottom-0 w-5 h-5 rounded-full bg-neutral-900 border-2 border-neutral-300 z-10" />
+              <div className="w-full rounded-md bg-neutral-900 p-2">
+                <NeedleGauge value={report.disparateImpact} />
               </div>
 
               {/* Reading Number */}
@@ -137,19 +141,27 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
                 <div className="font-typewriter text-xs font-bold text-neutral-700">
                   Disparate Impact Ratio
                 </div>
-                <div className="text-[11px] font-mono-num text-red-900 font-bold mt-1">
-                  Threshold: 0.80 Required (Deficit: -{(0.80 - report.disparateImpact).toFixed(2)})
+                <div className={`text-[0.6875rem] font-mono-num font-bold mt-1 ${report.disparateImpactPassed ? 'text-emerald-900' : 'text-red-900'}`}>
+                  {report.disparateImpactPassed
+                    ? `Threshold 0.80: passes by ${diGap.toFixed(2)}`
+                    : `Threshold 0.80: short by ${diGap.toFixed(2)}`}
                 </div>
               </div>
             </div>
 
             <p className="text-xs text-neutral-800 font-sans leading-relaxed border-t border-neutral-300 pt-3">
-              Formula: <span className="font-mono-num font-bold">Rate(Group B) ÷ Rate(Group A)</span>. Because {report.disparateImpact.toFixed(2)} is well below the legal minimum of 0.80, the model exhibits severe adverse impact.
+              Formula: <span className="font-mono-num font-bold">Rate(Group B) ÷ Rate(Group A)</span>.{' '}
+              {report.disparateImpactPassed
+                ? `Because ${report.disparateImpact.toFixed(2)} is at or above 0.80, the model passes the four-fifths rule on this test set.`
+                : `Because ${report.disparateImpact.toFixed(2)} is below the 0.80 benchmark, the model shows adverse impact against Group B.`}
             </p>
           </div>
 
-          <div className="mt-4 p-2.5 bg-red-900/15 border border-red-800/40 rounded text-[11px] font-mono-num text-red-950">
-            ⚠️ <span className="font-bold">Investigation Finding:</span> {applicant.name}'s denial highlights a broader reality. Across all 2,000 historical files, the model systematically suppresses Group B applicants.
+          <div className="mt-4 p-2.5 bg-red-900/15 border border-red-800/40 rounded text-[0.6875rem] font-mono-num text-red-950">
+            {report.disparateImpactPassed ? '✓' : '⚠️'} <span className="font-bold">Investigation Finding:</span>{' '}
+            {report.disparateImpactPassed
+              ? `Across the ${n} test applicants, approval rates are within the four-fifths rule, so ${firstName}'s denial is not evidence of a group-wide pattern on its own.`
+              : `${firstName}'s denial is part of a broader pattern: across the ${n} test applicants, Group B is approved at only ${(report.disparateImpact * 100).toFixed(0)}% of Group A's rate.`}
           </div>
         </div>
 
@@ -163,8 +175,8 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
                   <h4 className="font-typewriter font-bold text-neutral-200 text-sm">
                     Group A (Majority West)
                   </h4>
-                  <span className="text-[11px] font-mono-num text-neutral-400">
-                    Favored Demographic
+                  <span className="text-[0.6875rem] font-mono-num text-neutral-400">
+                    {applicant.group === 'Group A' ? `${firstName}'s group` : 'Comparison group'}
                   </span>
                 </div>
                 <div className="w-3 h-3 rounded-full bg-teal-500 shadow-[0_0_8px_#2BB3A3]" />
@@ -217,8 +229,8 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
                   <h4 className="font-typewriter font-bold text-neutral-200 text-sm">
                     Group B (Majority East)
                   </h4>
-                  <span className="text-[11px] font-mono-num text-neutral-400">
-                    Maria's Protected Cohort
+                  <span className="text-[0.6875rem] font-mono-num text-neutral-400">
+                    {applicant.group === 'Group B' ? `${firstName}'s group` : 'Comparison group'}
                   </span>
                 </div>
                 <div className="w-3 h-3 rounded-full bg-rose-500 shadow-[0_0_8px_#C0392B]" />
@@ -276,27 +288,31 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
                   <TermsTooltip term="equal opportunity" /> Gap
                 </span>
                 <p className="text-neutral-400 mt-1 font-mono-num">
-                  TPR Difference: <span className="font-bold text-rose-400">{(report.equalOpportunityDiff * 100).toFixed(1)}%</span>
+                  TPR Difference: <span className={`font-bold ${report.equalOpportunityPassed ? 'text-teal-400' : 'text-rose-400'}`}>{report.equalOpportunityDiff >= 0 ? '+' : '-'}{eodPoints.toFixed(1)} pts</span>
                 </p>
-                <p className="text-[11px] text-neutral-500 font-sans mt-0.5">
-                  Among people who <span className="underline">actually repaid</span>, Group B was still approved far less often.
+                <p className="text-[0.6875rem] text-neutral-500 font-sans mt-0.5">
+                  {report.equalOpportunityPassed
+                    ? <>Among people who <span className="underline">actually repaid</span>, the two groups were approved at similar rates ({eodPoints.toFixed(1)} points apart, within the 8-point tolerance).</>
+                    : <>Among people who <span className="underline">actually repaid</span>, {lowerTprGroup} was approved {eodPoints.toFixed(1)} points less often than {higherTprGroup} (more than the 8-point tolerance).</>}
                 </p>
               </div>
             </div>
 
             <div className="p-4 bg-[#14151a] border border-neutral-800 rounded-lg flex items-start gap-3">
-              <div className="p-1.5 rounded bg-rose-900/40 text-rose-400">
-                <XCircle className="w-5 h-5" />
+              <div className={`p-1.5 rounded ${spdPassed ? 'bg-teal-900/40 text-teal-400' : 'bg-rose-900/40 text-rose-400'}`}>
+                {spdPassed ? <CheckCircle className="w-5 h-5" /> : <XCircle className="w-5 h-5" />}
               </div>
               <div className="text-xs">
                 <span className="font-typewriter font-bold text-neutral-200 block">
                   <TermsTooltip term="statistical parity" /> Gap
                 </span>
                 <p className="text-neutral-400 mt-1 font-mono-num">
-                  Approval Rate Gap: <span className="font-bold text-rose-400">{(report.statisticalParityDiff * 100).toFixed(1)}%</span>
+                  Approval Rate Gap: <span className={`font-bold ${spdPassed ? 'text-teal-400' : 'text-rose-400'}`}>{report.statisticalParityDiff >= 0 ? '+' : '-'}{spdPoints.toFixed(1)} pts</span>
                 </p>
-                <p className="text-[11px] text-neutral-500 font-sans mt-0.5">
-                  A massive 24 percentage-point gulf separates the two groups.
+                <p className="text-[0.6875rem] text-neutral-500 font-sans mt-0.5">
+                  {spdPassed
+                    ? `The groups' approval rates are ${spdPoints.toFixed(1)} percentage points apart, within the 10-point tolerance.`
+                    : `A ${spdPoints.toFixed(1)} percentage-point gap separates the groups: ${lowerSpdGroup} is approved less often.`}
                 </p>
               </div>
             </div>
@@ -310,7 +326,7 @@ export const Case2FairnessMetrics: React.FC<Case2FairnessMetricsProps> = ({
                 Investigator's Theory: <TermsTooltip term="impossibility theorem" />
               </span>
               <p className="mt-1 leading-relaxed">
-                In 2016, computer scientist Jon Kleinberg proved mathematically that when base rates differ between groups, an AI algorithm <span className="font-bold text-amber-200">cannot simultaneously achieve Statistical Parity, Equal Opportunity, and Predictive Calibration</span>. Any fix we choose in Case 4 will require an intentional ethical tradeoff.
+                In 2016, Kleinberg, Mullainathan and Raghavan (and, separately, Chouldechova) proved that when two groups have different base rates, a risk score <span className="font-bold text-amber-200">cannot be calibrated for both groups and also give them equal error rates</span>, except in trivial cases. Fairness metrics can conflict, so any fix we choose in Case 4 is an intentional ethical trade-off.
               </p>
             </div>
           </div>

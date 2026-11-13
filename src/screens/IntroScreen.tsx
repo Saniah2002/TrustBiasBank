@@ -40,7 +40,7 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({
             <span className="font-typewriter text-xs uppercase tracking-widest text-red-800 font-bold block">
               CONFIDENTIAL INTAKE MEMO • FILE #2026-XAI
             </span>
-            <span className="font-mono-num text-[11px] text-neutral-600">
+            <span className="font-mono-num text-[0.6875rem] text-neutral-600">
               RECEIVED: OCTOBER 14, 2026 • BUREAU OF ETHICAL ALGORITHMS
             </span>
           </div>
@@ -121,7 +121,7 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({
             Audit the 80% Rule
           </h4>
           <p className="text-neutral-400 text-xs font-sans leading-relaxed">
-            Evaluate Disparate Impact and Equal Opportunity across 2,000 applicants to prove whether Maria's denial is an isolated fluke or institutional bias.
+            Evaluate Disparate Impact and Equal Opportunity on held-out test applicants to show whether a denial is an isolated fluke or institutional bias.
           </p>
         </div>
 
@@ -133,7 +133,7 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({
             Fix the AI & Publish Report
           </h4>
           <p className="text-neutral-400 text-xs font-sans leading-relaxed">
-            Expose geographical proxies, test 3 live mitigation algorithms, approve Maria, and compile the official AI Ethics dossier with Watson.
+            Expose geographical proxies, test 3 live mitigation algorithms, see who they really help, and compile the official AI Ethics dossier with Watson.
           </p>
         </div>
       </div>

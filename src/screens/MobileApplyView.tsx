@@ -74,7 +74,7 @@ export const MobileApplyView: React.FC = () => {
               <span className="font-typewriter text-xs font-bold text-red-900 uppercase block tracking-wider">
                 TrustBank Mobile Portal
               </span>
-              <span className="font-mono-num text-[10px] text-neutral-600">
+              <span className="font-mono-num text-[0.625rem] text-neutral-600">
                 Loan Application Docket
               </span>
             </div>
@@ -82,11 +82,11 @@ export const MobileApplyView: React.FC = () => {
           <div className="flex items-center gap-2">
             <a
               href="/"
-              className="text-[10px] font-typewriter text-neutral-700 hover:text-neutral-950 underline px-1.5 py-0.5 rounded bg-neutral-200/60"
+              className="text-[0.625rem] font-typewriter text-neutral-700 hover:text-neutral-950 underline px-1.5 py-0.5 rounded bg-neutral-200/60"
             >
               Desk View →
             </a>
-            <div className="stamp text-[10px] px-1 py-0.5 border-neutral-600 text-neutral-700 font-bold">
+            <div className="stamp text-[0.625rem] px-1 py-0.5 border-neutral-600 text-neutral-700 font-bold">
               CASES ADD
             </div>
           </div>
@@ -198,7 +198,7 @@ export const MobileApplyView: React.FC = () => {
             {/* Employment & Loan amount in grid */}
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-mono-num text-neutral-700 mb-0.5">
+                <label className="block text-[0.6875rem] font-mono-num text-neutral-700 mb-0.5">
                   Years Employed: {yearsEmployed}
                 </label>
                 <input
@@ -212,7 +212,7 @@ export const MobileApplyView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-mono-num text-neutral-700 mb-0.5">
+                <label className="block text-[0.6875rem] font-mono-num text-neutral-700 mb-0.5">
                   Loan: ${(loanAmount / 1000).toFixed(0)}k
                 </label>
                 <input
@@ -230,7 +230,7 @@ export const MobileApplyView: React.FC = () => {
             {/* Zip code & Group dropdowns */}
             <div className="grid grid-cols-2 gap-3 pt-1 border-t border-neutral-300">
               <div>
-                <label className="block text-[11px] font-typewriter text-neutral-800 font-bold mb-1">
+                <label className="block text-[0.6875rem] font-typewriter text-neutral-800 font-bold mb-1">
                   Zip Code:
                 </label>
                 <select
@@ -252,7 +252,7 @@ export const MobileApplyView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-typewriter text-neutral-800 font-bold mb-1">
+                <label className="block text-[0.6875rem] font-typewriter text-neutral-800 font-bold mb-1">
                   Demographic Group:
                 </label>
                 <select

@@ -13,15 +13,18 @@ import {
   Globe,
   FileText,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { sound } from '../utils/sound';
 import { Applicant, ModelPrediction } from '../types';
 import { TrustScoreModel } from '../model/trustScoreModel';
 import { CURATED_MYSTERY_CASES, enrichApplicantWithRiddle } from '../data/generator';
+import { getRejectionCause } from '../explain/caseCause';
 import { ExplainerBox } from '../components/ExplainerBox';
 import { TermsTooltip } from '../components/TermsTooltip';
 
 interface Case0LineupProps {
   model: TrustScoreModel;
+  backgroundSet: Applicant[];
   selectedApplicant?: Applicant;
   onSelectApplicantForCase1: (applicant: Applicant) => void;
   onProceedToCase1: () => void;
@@ -29,12 +32,14 @@ interface Case0LineupProps {
 
 export const Case0Lineup: React.FC<Case0LineupProps> = ({
   model,
+  backgroundSet,
   selectedApplicant,
   onSelectApplicantForCase1,
   onProceedToCase1,
 }) => {
   const [submissions, setSubmissions] = useState<Array<Applicant & { prediction: ModelPrediction }>>([]);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const [demoNote, setDemoNote] = useState('');
   const [applyUrl, setApplyUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [isEditingUrl, setIsEditingUrl] = useState(false);
@@ -129,6 +134,8 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
     try {
       const res = await fetch('/api/submissions/demo', { method: 'POST' });
       if (res.ok) {
+        const data = await res.json();
+        setDemoNote(data.added > 0 ? `Added ${data.added} demo cases` : 'Demo cases are already on the docket');
         sound.playStamp();
         await fetchSubmissions();
       }
@@ -143,6 +150,7 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
     sound.playPaperRustle();
     await fetch('/api/submissions/clear', { method: 'POST' });
     setSubmissions([]);
+    setDemoNote('');
   };
 
   // Group calculations
@@ -179,7 +187,7 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
 
             {/* URL Display Box */}
             <div className="bg-[#181a20] p-3.5 rounded-lg border border-neutral-700 shadow-inner my-2">
-              <div className="flex items-center justify-between text-[10px] font-mono-num text-neutral-400 uppercase tracking-wider mb-1.5">
+              <div className="flex items-center justify-between text-[0.625rem] font-mono-num text-neutral-400 uppercase tracking-wider mb-1.5">
                 <span className="flex items-center gap-1 text-amber-400">
                   <Globe className="w-3.5 h-3.5" />
                   <span>Portal Web Address</span>
@@ -215,7 +223,7 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
             </div>
 
             {/* Action Links & Edit URL toggle */}
-            <div className="mt-2 flex items-center justify-between text-[11px] font-mono-num text-neutral-700">
+            <div className="mt-2 flex items-center justify-between text-[0.6875rem] font-mono-num text-neutral-700">
               <span className="text-neutral-600">Need a custom IP / port?</span>
               <button
                 type="button"
@@ -230,7 +238,7 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
             {/* Custom URL form */}
             {isEditingUrl && (
               <form onSubmit={handleApplyCustomUrl} className="mt-2.5 w-full p-2.5 bg-[#DECFA5] rounded border border-neutral-400 space-y-1.5 animate-in fade-in">
-                <span className="text-[10px] font-typewriter text-neutral-800 font-bold block text-left">
+                <span className="text-[0.625rem] font-typewriter text-neutral-800 font-bold block text-left">
                   Custom Case Intake URL:
                 </span>
                 <input
@@ -238,11 +246,11 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
                   value={customUrlInput}
                   onChange={(e) => setCustomUrlInput(e.target.value)}
                   placeholder="e.g. https://.../apply or http://192.168.1.50:3000/apply"
-                  className="w-full text-[11px] font-mono-num px-2 py-1 bg-white border border-neutral-400 rounded text-neutral-900 focus:outline-none"
+                  className="w-full text-[0.6875rem] font-mono-num px-2 py-1 bg-white border border-neutral-400 rounded text-neutral-900 focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="w-full py-1 bg-neutral-900 hover:bg-neutral-800 text-amber-300 text-[11px] font-typewriter font-bold rounded cursor-pointer"
+                  className="w-full py-1 bg-neutral-900 hover:bg-neutral-800 text-amber-300 text-[0.6875rem] font-typewriter font-bold rounded cursor-pointer"
                 >
                   Update Portal Link
                 </button>
@@ -260,10 +268,13 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
               <Sparkles className="w-4 h-4 text-amber-400" />
               <span>{loadingDemo ? 'Adding Cases...' : 'Add 25 Demo Cases'}</span>
             </button>
+            {demoNote && (
+              <span className="text-[0.6875rem] font-mono-num text-neutral-700 text-center">{demoNote}</span>
+            )}
 
             <button
               onClick={handleClear}
-              className="w-full py-1.5 px-3 bg-transparent hover:bg-red-900/10 text-red-800 font-typewriter text-[11px] rounded flex items-center justify-center gap-1 border border-red-800/20 cursor-pointer"
+              className="w-full py-1.5 px-3 bg-transparent hover:bg-red-900/10 text-red-800 font-typewriter text-[0.6875rem] rounded flex items-center justify-center gap-1 border border-red-800/20 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Clear Cases</span>
@@ -356,7 +367,7 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
               <div className="text-xs font-typewriter font-bold text-amber-300">
                 Current Active Subject: <span className="text-white underline">{selectedApplicant?.name || 'Maria Santos'}</span>
               </div>
-              <div className="text-[11px] text-neutral-400 mt-0.5">
+              <div className="text-[0.6875rem] text-neutral-400 mt-0.5">
                 {selectedApplicant?.caseTitle || 'The Redlined Record'} • Ready to dissect why this applicant was rejected?
               </div>
             </div>
@@ -411,25 +422,30 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
                   {/* Top Bar with Case Tag & Stamp */}
                   <div className="flex items-start justify-between border-b border-neutral-400 pb-2 mb-3">
                     <div>
-                      <span className="font-typewriter text-[10px] font-bold text-red-900 uppercase tracking-widest block">
+                      <span className="font-typewriter text-[0.625rem] font-bold text-red-900 uppercase tracking-widest block">
                         {mystery.caseTag}
                       </span>
                       <h5 className="font-typewriter text-base font-bold text-neutral-900">
                         {mystery.name}
                       </h5>
-                      <span className="text-[10px] font-mono-num text-neutral-700">
+                      <span className="text-[0.625rem] font-mono-num text-neutral-700">
                         {mystery.group} • Zip {mystery.zip_code} ({mystery.district})
                       </span>
                     </div>
 
-                    <div className="stamp stamp-rejected text-[11px] px-2 py-0.5">
-                      REJECTED ({pred.score.toFixed(2)})
-                    </div>
+                    <motion.div
+                      initial={{ scale: 2.2, opacity: 0, rotate: -18 }}
+                      animate={{ scale: 1, opacity: 1, rotate: -6 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                      className={`stamp ${pred.approved ? 'stamp-approved' : 'stamp-rejected'} text-[0.6875rem] px-2 py-0.5`}
+                    >
+                      {pred.decision} ({pred.score.toFixed(2)})
+                    </motion.div>
                   </div>
 
                   {/* Riddle Quote */}
                   <div className="p-3 bg-[#e0d0a7] border border-neutral-400 rounded-sm mb-3">
-                    <span className="text-[10px] font-typewriter font-bold text-neutral-800 uppercase block mb-1">
+                    <span className="text-[0.625rem] font-typewriter font-bold text-neutral-800 uppercase block mb-1">
                       Applicant's Statement:
                     </span>
                     <p className="font-typewriter text-xs text-neutral-900 italic leading-relaxed">
@@ -482,7 +498,7 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
             </span>
           </div>
           <span className="text-xs font-mono-num text-neutral-400">
-            Click any card to open forensic audit
+            Click a REJECTED card to open its forensic audit
           </span>
         </div>
 
@@ -497,23 +513,35 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 max-h-[500px] overflow-y-auto p-1">
-            {submissions.map((sub) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 max-h-[31.25rem] overflow-y-auto p-1">
+            <AnimatePresence initial={false}>
+            {submissions.map((sub, i) => {
               const approved = sub.prediction.approved;
               const isSelected = selectedApplicant?.id === sub.id;
 
               return (
-                <div
+                <motion.div
                   key={sub.id}
+                  layout
+                  initial={{ opacity: 0, y: -40, rotate: i % 2 === 0 ? -8 : 8, scale: 0.85 }}
+                  animate={{ opacity: 1, y: 0, rotate: 0, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  transition={{ type: 'spring', stiffness: 260, damping: 22, delay: Math.min(i, 12) * 0.03 }}
                   onClick={() => {
+                    if (approved) return;
                     sound.playPaperRustle();
-                    const enriched = sub.caseRiddle ? sub : enrichApplicantWithRiddle(sub);
+                    // The riddle is written from the applicant's real cause: their most negative SHAP factor
+                    const cause = getRejectionCause(sub, model, backgroundSet);
+                    const { prediction, ...applicant } = sub;
+                    const enriched = enrichApplicantWithRiddle(applicant, (cause?.featureKey ?? 'zip_code') as keyof Applicant);
                     onSelectApplicantForCase1(enriched);
                   }}
-                  className={`relative p-4 manila-card rounded border transition-all cursor-pointer group ${
-                    isSelected
-                      ? 'border-amber-600 ring-2 ring-amber-500/60 shadow-xl'
-                      : 'border-neutral-400/80 shadow-md hover:scale-102 hover:shadow-xl'
+                  className={`relative p-4 manila-card rounded border transition-shadow group ${
+                    approved
+                      ? 'border-neutral-400/60 opacity-70 cursor-default'
+                      : isSelected
+                      ? 'border-amber-600 ring-2 ring-amber-500/60 shadow-xl cursor-pointer'
+                      : 'border-neutral-400/80 shadow-md hover:shadow-xl cursor-pointer'
                   }`}
                 >
                   <div className="flex items-start justify-between">
@@ -521,37 +549,45 @@ export const Case0Lineup: React.FC<Case0LineupProps> = ({
                       <h5 className="font-typewriter font-bold text-neutral-900 text-sm group-hover:text-amber-900 transition-colors">
                         {sub.name}
                       </h5>
-                      <span className="text-[11px] font-mono-num text-neutral-700 block">
+                      <span className="text-[0.6875rem] font-mono-num text-neutral-700 block">
                         Zip {sub.zip_code} • {sub.district}
                       </span>
                     </div>
 
                     {/* Rubber Stamp Slam Badge */}
-                    <div
-                      className={`stamp text-[10px] px-1.5 py-0.5 font-bold ${
+                    <motion.div
+                      initial={{ scale: 2, opacity: 0, rotate: -15 }}
+                      animate={{ scale: 1, opacity: 1, rotate: -4 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 16, delay: 0.15 + Math.min(i, 12) * 0.03 }}
+                      className={`stamp text-[0.625rem] px-1.5 py-0.5 font-bold ${
                         approved ? 'stamp-approved' : 'stamp-rejected'
                       }`}
                     >
                       {approved ? 'APPROVED' : 'REJECTED'}
-                    </div>
+                    </motion.div>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-2 gap-1 text-[11px] font-mono-num text-neutral-800 border-t border-neutral-300 pt-2">
+                  <div className="mt-3 grid grid-cols-2 gap-1 text-[0.6875rem] font-mono-num text-neutral-800 border-t border-neutral-300 pt-2">
                     <div>Credit: <span className="font-bold">{sub.credit_score}</span></div>
                     <div>Income: <span className="font-bold">${(sub.income / 1000).toFixed(0)}k</span></div>
                     <div>DTI: <span className="font-bold">{Math.round(sub.debt_to_income * 100)}%</span></div>
                     <div>Score: <span className="font-bold">{sub.prediction.score.toFixed(2)}</span></div>
                   </div>
 
-                  <div className="mt-2 text-[10px] text-neutral-600 flex items-center justify-between border-t border-neutral-200/60 pt-1">
+                  <div className="mt-2 text-[0.625rem] text-neutral-600 flex items-center justify-between border-t border-neutral-200/60 pt-1">
                     <span>{sub.group}</span>
-                    <span className="text-amber-900 font-semibold group-hover:underline">
-                      {isSelected ? '✓ Selected' : 'Audit Case →'}
-                    </span>
+                    {approved ? (
+                      <span className="text-emerald-900 font-semibold">Approved, nothing to investigate</span>
+                    ) : (
+                      <span className="text-amber-900 font-semibold group-hover:underline">
+                        {isSelected ? '✓ Selected' : 'Audit Case →'}
+                      </span>
+                    )}
                   </div>
-                </div>
+                </motion.div>
               );
             })}
+            </AnimatePresence>
           </div>
         )}
       </div>

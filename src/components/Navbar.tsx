@@ -18,6 +18,7 @@ interface NavbarProps {
   currentScreen: ScreenId;
   onSelectScreen: (screen: ScreenId) => void;
   solvedCases: boolean[]; // [case1, case2, case3, case4]
+  applicantFirstName: string;
   presentationMode: boolean;
   onTogglePresentationMode: () => void;
   onOpenWatson: () => void;
@@ -32,6 +33,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentScreen,
   onSelectScreen,
   solvedCases,
+  applicantFirstName,
   presentationMode,
   onTogglePresentationMode,
   onOpenWatson,
@@ -75,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="block font-typewriter font-bold tracking-wider text-amber-200 text-sm md:text-base leading-tight group-hover:text-amber-100">
                 BIAS DETECTIVE
               </span>
-              <span className="block text-[10px] text-neutral-400 font-mono-num uppercase tracking-widest">
+              <span className="block text-[0.625rem] text-neutral-400 font-mono-num uppercase tracking-widest">
                 The TrustBank Case • Dept of AI Forensics
               </span>
             </div>
@@ -87,7 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={handlePrev}
               disabled={currentIndex === 0}
               className="p-1 rounded hover:bg-neutral-800 text-neutral-400 hover:text-white disabled:opacity-20 cursor-pointer"
-              title="Previous Screen (Left Arrow)"
+              title="Previous Screen (← in Projector mode)"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -98,7 +100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={handleNext}
               disabled={currentIndex === SCREEN_ORDER.length - 1}
               className="p-1 rounded hover:bg-neutral-800 text-neutral-400 hover:text-white disabled:opacity-20 cursor-pointer"
-              title="Next Screen (Right Arrow)"
+              title="Next Screen (→ in Projector mode)"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -160,7 +162,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ? 'bg-amber-500/20 border-amber-500 text-amber-300 shadow-[0_0_12px_rgba(201,162,39,0.3)]'
                 : 'bg-neutral-800/80 border-neutral-700 text-neutral-300 hover:bg-neutral-700'
             }`}
-            title="Toggle Projector Mode (Larger fonts & keyboard shortcuts)"
+            title={presentationMode ? 'Projector mode ON: larger text, ← → keys change screens' : 'Turn on Projector mode (larger text, ← → keys change screens)'}
           >
             <Presentation className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Projector</span>
@@ -197,7 +199,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* Screen Navigation Tabs */}
-      <div className="max-w-7xl mx-auto mt-2 pt-2 border-t border-neutral-800/80 flex items-center justify-between gap-1 overflow-x-auto text-[11px] font-typewriter uppercase tracking-wider text-neutral-400">
+      <div className="max-w-7xl mx-auto mt-2 pt-2 border-t border-neutral-800/80 flex items-center justify-between gap-1 overflow-x-auto text-[0.6875rem] font-typewriter uppercase tracking-wider text-neutral-400">
         <button
           onClick={() => { sound.playPaperRustle(); onSelectScreen('intro'); }}
           className={`px-2.5 py-1 rounded transition-colors whitespace-nowrap cursor-pointer ${
@@ -220,7 +222,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             currentScreen === 'case1' ? 'text-amber-400 bg-amber-950/40 font-bold' : 'hover:text-neutral-200'
           }`}
         >
-          Case 1: Maria's File (Local XAI)
+          Case 1: {applicantFirstName}'s File (Local XAI)
         </button>
         <button
           onClick={() => { sound.playPaperRustle(); onSelectScreen('case2'); }}

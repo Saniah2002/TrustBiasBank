@@ -81,10 +81,12 @@ export interface MitigationResult {
   accuracy: number;
   disparateImpact: number;
   equalOpportunityDiff: number;
-  mariaScore: number;
-  mariaApproved: boolean;
+  subjectScore: number;      // Selected applicant's score under this model
+  subjectApproved: boolean;  // Selected applicant's decision under this model
   groupAApprovalRate: number;
   groupBApprovalRate: number;
+  groupATPR: number;
+  groupBTPR: number;
 }
 
 export interface WatsonChatMessage {

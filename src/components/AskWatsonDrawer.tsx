@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Send, Bot, Sparkles, Loader2 } from 'lucide-react';
+import { X, Send, Bot, Sparkles, Loader2, WifiOff } from 'lucide-react';
 import { sound } from '../utils/sound';
 import { WatsonChatMessage } from '../types';
 
@@ -7,6 +7,7 @@ interface AskWatsonDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   currentScreen: string;
+  applicantName: string;
   screenContextData: Record<string, any>;
 }
 
@@ -14,18 +15,38 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
   isOpen,
   onClose,
   currentScreen,
+  applicantName,
   screenContextData,
 }) => {
-  const [messages, setMessages] = useState<WatsonChatMessage[]>([
-    {
-      sender: 'watson',
-      text: "Investigator Watson at your service! I've reviewed the numbers on your desk. Ask me anything about SHAP, fairness metrics, or Maria's case file.",
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    },
-  ]);
+  const greeting = (name: string): WatsonChatMessage => ({
+    sender: 'watson',
+    text: `Investigator Watson at your service! I've reviewed the numbers on your desk. Ask me anything about SHAP, fairness metrics, or ${name}'s case file.`,
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  });
+  const [messages, setMessages] = useState<WatsonChatMessage[]>(() => [greeting(applicantName)]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [offline, setOffline] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const firstName = applicantName.split(' ')[0];
+  const cause: string | null = screenContextData?.topNegativeShapFactor ?? null;
+
+  // A new case file starts a fresh conversation
+  useEffect(() => {
+    setMessages([greeting(applicantName)]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applicantName]);
+
+  // Learn whether the server can reach Gemini, so the drawer never pretends
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch('/api/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(cfg => {
+        if (cfg && typeof cfg.geminiConnected === 'boolean') setOffline(!cfg.geminiConnected);
+      })
+      .catch(() => setOffline(true));
+  }, [isOpen]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -37,7 +58,7 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
       'How does the mobile lineup help our investigation?',
     ],
     'case1': [
-      'Why did zip code hurt Maria more than low debt helped her?',
+      cause ? `Why did ${cause.toLowerCase()} hurt ${firstName} the most?` : `What drives ${firstName}'s score?`,
       'What is the difference between SHAP and LIME here?',
     ],
     'case2': [
@@ -94,14 +115,16 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
       }
 
       const data = await res.json();
+      setOffline(data.source !== 'gemini');
       const watsonMsg: WatsonChatMessage = {
         sender: 'watson',
-        text: data.answer || "Elementary, investigator! The evidence clearly points toward systemic redlining hidden inside the proxy variables.",
+        text: data.answer || getSmartLocalFallback(query, currentScreen, screenContextData),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages(prev => [...prev, watsonMsg]);
     } catch (err) {
-      // Graceful fallback response
+      // Server unreachable: answer from the live numbers, and say so
+      setOffline(true);
       const fallbackMsg: WatsonChatMessage = {
         sender: 'watson',
         text: getSmartLocalFallback(query, currentScreen, screenContextData),
@@ -128,7 +151,7 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
               <span>Investigator Watson</span>
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
             </h3>
-            <p className="text-[10px] text-neutral-400 font-mono-num">
+            <p className="text-[0.625rem] text-neutral-400 font-mono-num">
               AI Forensic Partner • Live Screen Context
             </p>
           </div>
@@ -143,6 +166,13 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
           <X className="w-5 h-5" />
         </button>
       </div>
+
+      {offline && (
+        <div className="px-4 py-2 bg-amber-950/40 border-b border-amber-800/60 text-[0.6875rem] font-mono-num text-amber-200 flex items-center gap-2">
+          <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>Watson is offline: Gemini unavailable. Answers below are short built-in notes using the live case numbers.</span>
+        </div>
+      )}
 
       {/* Messages area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs">
@@ -160,7 +190,7 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
                   : 'bg-[#252830] border border-neutral-700/60 text-neutral-200 shadow-sm'
               }`}
             >
-              <div className="text-[10px] font-mono-num text-neutral-400 mb-1 flex items-center justify-between gap-2">
+              <div className="text-[0.625rem] font-mono-num text-neutral-400 mb-1 flex items-center justify-between gap-2">
                 <span>{m.sender === 'user' ? 'Lead Investigator' : 'Watson (Forensics)'}</span>
                 <span>{m.timestamp}</span>
               </div>
@@ -180,7 +210,7 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
 
       {/* Quick Prompts */}
       <div className="px-3 py-2 bg-[#15161A] border-t border-neutral-800 space-y-1">
-        <span className="text-[10px] uppercase font-typewriter text-neutral-500 block">
+        <span className="text-[0.625rem] uppercase font-typewriter text-neutral-500 block">
           Ask about this clue:
         </span>
         <div className="flex flex-col gap-1">
@@ -188,7 +218,7 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
             <button
               key={i}
               onClick={() => handleSend(prompt)}
-              className="text-left text-[11px] px-2.5 py-1.5 rounded bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 hover:text-amber-200 border border-neutral-700/50 transition-colors truncate cursor-pointer"
+              className="text-left text-[0.6875rem] px-2.5 py-1.5 rounded bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 hover:text-amber-200 border border-neutral-700/50 transition-colors truncate cursor-pointer"
             >
               💡 {prompt}
             </button>
@@ -218,20 +248,28 @@ export const AskWatsonDrawer: React.FC<AskWatsonDrawerProps> = ({
   );
 };
 
-// Fallback logic if server Gemini call is offline
-function getSmartLocalFallback(query: string, screen: string, ctx: any): string {
+// Offline answers (Gemini unavailable): short notes built only from the live case numbers
+function getSmartLocalFallback(query: string, _screen: string, ctx: any): string {
   const q = query.toLowerCase();
+  const name = ctx?.applicantName || 'this applicant';
+  const di = typeof ctx?.disparateImpact === 'number' ? ctx.disparateImpact.toFixed(2) : 'unknown';
+  const proxyPct = typeof ctx?.zipPredictsGroupAccuracy === 'number' ? `${Math.round(ctx.zipPredictsGroupAccuracy * 100)}%` : 'most';
   if (q.includes('zip') || q.includes('proxy')) {
-    return "Elementary! 80% of Group B lives in East District. By penalizing East zips, the model effectively discriminates against Group B without ever needing to see their protected demographic tag.";
+    return `District predicts group correctly ${proxyPct} of the time on the test set, so a penalty on East District zip codes falls mostly on Group B, even though the model never sees "group".`;
   }
-  if (q.includes('shap') || q.includes('lime')) {
-    return "SHAP examines all 128 feature coalitions to guarantee fair attribution, while LIME tests 500 local perturbations. Both confirm Maria's zip code is the dominant drag on her score.";
+  if (q.includes('shap') || q.includes('lime') || q.includes('hurt') || q.includes('drive') || q.includes('reject') || q.includes('why') || q.includes('cause')) {
+    return ctx?.topNegativeShapFactor
+      ? `For ${name}, SHAP's most negative factor is ${ctx.topNegativeShapFactor} (${Number(ctx.topNegativeShapValue).toFixed(3)}); the score is ${ctx.score} (${ctx.decision}). SHAP compares against typical applicants; LIME fits a simple local model around ${name}.`
+      : `SHAP found no negative factor for ${name}; the score is ${ctx?.score} (${ctx?.decision}).`;
   }
-  if (q.includes('80%') || q.includes('disparate')) {
-    return `The Four-Fifths rule requires Group B's approval rate to reach at least 80% of Group A's rate. Here it sits at ${(ctx?.disparateImpact || 0.61)}, clearly failing federal standards.`;
+  if (q.includes('80%') || q.includes('disparate') || q.includes('rule')) {
+    return `The four-fifths rule asks whether Group B's approval rate is at least 80% of Group A's. On the test set it is ${di}, so the model ${Number(ctx?.disparateImpact) >= 0.8 ? 'passes' : 'fails'}.`;
   }
-  if (q.includes('reweigh') || q.includes('fix')) {
-    return "Reweighing boosts the importance of qualified Group B borrowers in the training data, breaking the historical redlining cycle while maintaining strong risk prediction.";
+  if (q.includes('reweigh') || q.includes('fix') || q.includes('drop') || q.includes('threshold')) {
+    return ctx?.chosenFixResults
+      ? `With ${ctx.chosenFix}, disparate impact is ${ctx.chosenFixResults.disparateImpact.toFixed(2)} and accuracy ${(ctx.chosenFixResults.accuracy * 100).toFixed(1)}%; ${name} is ${ctx.chosenFixResults.applicantDecision}.`
+      : 'Compare the three fixes in Case 4: each card shows its live disparate impact, accuracy, and what happens to this applicant.';
   }
-  return "The case data proves that when historical loan officers discriminate, the AI memorizes that prejudice through geographical proxies. Our job is to isolate and mitigate that proxy loop.";
+  const top = ctx?.topNegativeShapFactor ? ` Biggest negative SHAP factor: ${ctx.topNegativeShapFactor}.` : '';
+  return `Current file: ${name}, score ${ctx?.score ?? '?'} (${ctx?.decision ?? '?'}).${top} Model-wide disparate impact: ${di}.`;
 }

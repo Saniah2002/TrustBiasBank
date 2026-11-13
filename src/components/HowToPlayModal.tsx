@@ -33,7 +33,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
 
         <div className="space-y-4 text-xs font-sans text-neutral-800 leading-relaxed">
           <p className="font-typewriter text-sm font-semibold text-neutral-900">
-            Welcome to the AI Forensics Division. Your mission is to audit TrustBank’s automated underwriting AI and determine why qualified applicants like Maria Santos are denied loans.
+            Welcome to the AI Forensics Division. Your mission: pick a rejected applicant (one of the five case files or a live submission), find the real reason TrustBank’s AI turned them down, test whether the model is biased, and fix it.
           </p>
 
           <div className="space-y-3 pt-2">
@@ -46,7 +46,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
                   Inspect Local Attribution (Case 1)
                 </h4>
                 <p className="mt-0.5">
-                  Use SHAP (exact Shapley game theory) and LIME (local linear perturbations) to break down Maria’s score feature-by-feature. Click the zip code clue to secure Badge #1.
+                  Use SHAP (exact Shapley game theory) and LIME (local linear perturbations) to break your applicant’s score down feature by feature. Pick the feature with the biggest negative push to secure Badge #1.
                 </p>
               </div>
             </div>
@@ -60,7 +60,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
                   Audit Systemic Disparate Impact (Case 2)
                 </h4>
                 <p className="mt-0.5">
-                  Evaluate whether the entire algorithm passes the federal 80% Rule (Four-Fifths) across 2,000 applicants. Pin Clue #2 to prove Maria is not an isolated error.
+                  Check whether the whole model passes the 80% Rule (Four-Fifths) on the held-out test applicants. Pin Clue #2 to show whether your applicant’s denial is part of a wider pattern.
                 </p>
               </div>
             </div>
@@ -74,13 +74,13 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose 
                   Expose Proxies & Deploy Mitigations (Case 3 & 4)
                 </h4>
                 <p className="mt-0.5">
-                  Test the smoking gun counterfactual (what if Maria moves?), retrain with 3 bias mitigation algorithms (Drop Zip, Reweighing, Threshold Calibration), and publish your final dossier.
+                  Test what-if changes to find the one that targets the hidden cause and flips the decision, then choose one of 3 bias fixes (Drop Zip, Reweighing, Group Thresholds) and publish your final dossier.
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="p-3 bg-amber-950/15 border border-amber-900/30 rounded text-[11px] font-mono-num text-amber-950 flex items-center justify-between">
+          <div className="p-3 bg-amber-950/15 border border-amber-900/30 rounded text-[0.6875rem] font-mono-num text-amber-950 flex items-center justify-between">
             <span>💡 Need a clue? Click "Ask Watson" anytime for a quick forensic partner explanation!</span>
           </div>
         </div>

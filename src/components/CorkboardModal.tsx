@@ -2,16 +2,23 @@ import React from 'react';
 import { X, Award, CheckCircle2 } from 'lucide-react';
 import { sound } from '../utils/sound';
 
+export interface ClueDetail {
+  title: string;
+  desc: string;
+}
+
 interface CorkboardModalProps {
   isOpen: boolean;
   onClose: () => void;
   unlockedClues: boolean[]; // [clue1, clue2, clue3, clue4]
+  clueDetails: ClueDetail[]; // live text for each clue, written from the current evidence
 }
 
 export const CorkboardModal: React.FC<CorkboardModalProps> = ({
   isOpen,
   onClose,
   unlockedClues,
+  clueDetails,
 }) => {
   if (!isOpen) return null;
 
@@ -19,32 +26,32 @@ export const CorkboardModal: React.FC<CorkboardModalProps> = ({
     {
       id: 1,
       badge: 'CLUE #1: LOCAL EXPLANATION',
-      title: 'Fatal Factor Unmasked',
-      desc: 'SHAP game-theoretic coalitions & LIME local surrogates pinpointed the decisive negative feature dragging the applicant below the 0.50 cutoff.',
+      title: clueDetails[0].title,
+      desc: clueDetails[0].desc,
       unlocked: unlockedClues[0],
       coords: { x: '18%', y: '26%' },
     },
     {
       id: 2,
       badge: 'CLUE #2: SYSTEMIC BIAS',
-      title: 'Fails the 80% Rule',
-      desc: 'Systemic audit of all 2,000 cases revealed severe Disparate Impact (~0.61). Group B approval rate is suppressed far below Group A.',
+      title: clueDetails[1].title,
+      desc: clueDetails[1].desc,
       unlocked: unlockedClues[1],
       coords: { x: '50%', y: '22%' },
     },
     {
       id: 3,
       badge: 'CLUE #3: THE SMOKING GUN',
-      title: 'Counterfactual Verified',
-      desc: 'Hypothesis testing isolated the smoking gun counterfactual that flips rejection into approval, exposing unfair proxy dependencies.',
+      title: clueDetails[2].title,
+      desc: clueDetails[2].desc,
       unlocked: unlockedClues[2],
       coords: { x: '82%', y: '30%' },
     },
     {
       id: 4,
       badge: 'CASE CLOSED: MITIGATION',
-      title: 'Fairness Restored',
-      desc: 'Bias mitigation (reweighing/threshold calibration) achieved Disparate Impact > 0.85 without destroying model utility.',
+      title: clueDetails[3].title,
+      desc: clueDetails[3].desc,
       unlocked: unlockedClues[3],
       coords: { x: '50%', y: '74%' },
     },
@@ -152,7 +159,7 @@ export const CorkboardModal: React.FC<CorkboardModalProps> = ({
                 {/* Pushpin */}
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 pushpin z-30" />
 
-                <div className="font-typewriter text-[11px] font-bold text-red-800 uppercase tracking-widest mb-1.5 flex items-center justify-between">
+                <div className="font-typewriter text-[0.6875rem] font-bold text-red-800 uppercase tracking-widest mb-1.5 flex items-center justify-between">
                   <span>{clue.badge}</span>
                   {clue.unlocked && <CheckCircle2 className="w-4 h-4 text-emerald-800" />}
                 </div>
@@ -168,7 +175,7 @@ export const CorkboardModal: React.FC<CorkboardModalProps> = ({
                 </p>
 
                 {clue.unlocked && (
-                  <div className="mt-3 pt-2 border-t border-neutral-300 flex items-center gap-1.5 text-[10px] font-mono-num text-neutral-600">
+                  <div className="mt-3 pt-2 border-t border-neutral-300 flex items-center gap-1.5 text-[0.625rem] font-mono-num text-neutral-600">
                     <span className="w-2 h-2 rounded-full bg-emerald-600" />
                     <span>VERIFIED BY FORENSIC ML AUDIT</span>
                   </div>
@@ -187,7 +194,7 @@ export const CorkboardModal: React.FC<CorkboardModalProps> = ({
               }`}
             >
               <div className="absolute -top-3 left-1/2 -translate-x-1/2 pushpin z-30" />
-              <div className="font-typewriter text-[11px] font-bold text-amber-900 uppercase tracking-widest mb-1.5 flex items-center justify-between">
+              <div className="font-typewriter text-[0.6875rem] font-bold text-amber-900 uppercase tracking-widest mb-1.5 flex items-center justify-between">
                 <span>{clues[3].badge}</span>
                 {clues[3].unlocked && <Award className="w-5 h-5 text-amber-700" />}
               </div>

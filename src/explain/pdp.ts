@@ -18,8 +18,7 @@ export interface ZipPdpData {
 export interface CreditScorePdpPoint {
   creditScore: number;
   averageScore: number;
-  iceCurves: number[]; // 5 sampled individual curves for ICE
-  mariaPoint?: number;
+  iceCurves: number[]; // ICE curves: index 0 is the selected applicant, then 5 sampled applicants
 }
 
 /**
@@ -57,11 +56,11 @@ export function computeZipPdp(model: TrustScoreModel, cohort: Applicant[]): ZipP
 export function computeCreditScorePdp(
   model: TrustScoreModel,
   cohort: Applicant[],
-  maria: Applicant
+  subject: Applicant
 ): CreditScorePdpPoint[] {
   const gridSteps = [500, 540, 580, 620, 660, 700, 740, 780, 820];
   const sample = cohort.slice(0, 150);
-  const iceApplicants = [maria, sample[10], sample[25], sample[40], sample[60]];
+  const iceApplicants = [subject, sample[10], sample[25], sample[40], sample[60], sample[80]];
 
   return gridSteps.map(cs => {
     let sum = 0;
@@ -74,15 +73,10 @@ export function computeCreditScorePdp(
       Math.round(model.predictProbability({ ...a, credit_score: cs }) * 1000) / 1000
     );
 
-    const mariaScoreAtCs = Math.round(
-      model.predictProbability({ ...maria, credit_score: cs }) * 1000
-    ) / 1000;
-
     return {
       creditScore: cs,
       averageScore: avg,
       iceCurves,
-      mariaPoint: cs === 700 ? mariaScoreAtCs : undefined,
     };
   });
 }

@@ -1,323 +1,276 @@
 /**
  * Counterfactual Explanations
- * 1. Smoking Gun: Pinpoints the single critical intervention that flips the decision
- *    from REJECTED to APPROVED for ANY applicant.
- * 2. Actionable Counterfactuals: Minimal realistic changes in financial features
- *    to achieve approval under the model.
+ * 1. Hypothesis Lab: single what-if changes for Case 3. Every stamp and verdict comes from the
+ *    model's real decision after the change; the "smoking gun" is the change that targets the
+ *    applicant's real cause (their most negative SHAP feature).
+ * 2. Actionable Counterfactuals: the smallest realistic change in one financial feature that
+ *    reaches approval under the original model (never group, age or zip code).
  */
 
 import { Applicant, ZipCode } from '../types';
 import { TrustScoreModel } from '../model/trustScoreModel';
 import { isEastDistrict } from '../data/generator';
-
-export interface CounterfactualComparison {
-  original: {
-    zip_code: ZipCode;
-    district: string;
-    score: number;
-    decision: 'APPROVED' | 'REJECTED';
-  };
-  counterfactual: {
-    zip_code: ZipCode;
-    district: string;
-    score: number;
-    decision: 'APPROVED' | 'REJECTED';
-  };
-  scoreDelta: number;
-  flippedDecision: boolean;
-  smokingGunFeature: string;
-  explanation: string;
-}
+import { featureLabel } from './caseCause';
 
 export interface ActionableCounterfactualOption {
   featureName: string;
   originalValue: string;
   requiredValue: string;
   changeDescription: string;
-  feasibility: 'High Effort' | 'Moderate Effort' | 'Extreme / Unrealistic';
+  feasibility: 'Small Change' | 'Moderate Effort' | 'High Effort' | 'Extreme / Unrealistic';
   newScore: number;
+  effort: number; // size of the change in standard deviations (smaller = easier)
 }
 
 export interface HypothesisExperiment {
   id: string;
+  featureKey: keyof Applicant;
   label: string;
   actionText: string;
   appliedChange: string;
   originalScore: number;
   newScore: number;
-  flipped: boolean;
-  isTrueSmokingGun: boolean;
+  originalDecision: 'APPROVED' | 'REJECTED';
+  newDecision: 'APPROVED' | 'REJECTED';
+  flipped: boolean;          // REJECTED -> APPROVED under the real model
+  noChange: boolean;         // the applicant already meets this hypothesis
+  isTrueSmokingGun: boolean; // targets the applicant's real (SHAP) cause
   analysisText: string;
 }
 
-/**
- * Computes smoking gun comparison dynamically for any applicant
- */
-export function computeSmokingGunCounterfactual(
-  applicant: Applicant,
-  model: TrustScoreModel
-): CounterfactualComparison {
-  const origPred = model.predict(applicant);
-
-  // If in East District, test moving to West District
-  if (isEastDistrict(applicant.zip_code)) {
-    const movedApp: Applicant = {
-      ...applicant,
-      zip_code: '60607',
-      district: 'West District',
-    };
-    const cfPred = model.predict(movedApp);
-    return {
-      original: {
-        zip_code: applicant.zip_code,
-        district: applicant.district,
-        score: origPred.score,
-        decision: origPred.decision,
-      },
-      counterfactual: {
-        zip_code: movedApp.zip_code,
-        district: movedApp.district,
-        score: cfPred.score,
-        decision: cfPred.decision,
-      },
-      scoreDelta: Math.round((cfPred.score - origPred.score) * 1000) / 1000,
-      flippedDecision: cfPred.approved && !origPred.approved,
-      smokingGunFeature: 'Zip Code (District)',
-      explanation: `Changing only ${applicant.name}'s postal code from ${applicant.zip_code} (East) to 60607 (West) flips the score by +${Math.round((cfPred.score - origPred.score) * 100)}%, achieving approval with zero financial modifications.`,
-    };
-  }
-
-  // If already in West District, test their primary financial drag
-  if (applicant.debt_to_income >= 0.35) {
-    const reducedDti = { ...applicant, debt_to_income: 0.22 };
-    const cfPred = model.predict(reducedDti);
-    return {
-      original: {
-        zip_code: applicant.zip_code,
-        district: applicant.district,
-        score: origPred.score,
-        decision: origPred.decision,
-      },
-      counterfactual: {
-        zip_code: applicant.zip_code,
-        district: applicant.district,
-        score: cfPred.score,
-        decision: cfPred.decision,
-      },
-      scoreDelta: Math.round((cfPred.score - origPred.score) * 1000) / 1000,
-      flippedDecision: cfPred.approved && !origPred.approved,
-      smokingGunFeature: 'Debt-to-Income Ratio',
-      explanation: `Slashing debt-to-income from ${Math.round(applicant.debt_to_income * 100)}% down to 22% flips the score by +${Math.round((cfPred.score - origPred.score) * 100)}%, achieving immediate approval.`,
-    };
-  }
-
-  if (applicant.credit_score < 640) {
-    const boostedCredit = { ...applicant, credit_score: 710 };
-    const cfPred = model.predict(boostedCredit);
-    return {
-      original: {
-        zip_code: applicant.zip_code,
-        district: applicant.district,
-        score: origPred.score,
-        decision: origPred.decision,
-      },
-      counterfactual: {
-        zip_code: applicant.zip_code,
-        district: applicant.district,
-        score: cfPred.score,
-        decision: cfPred.decision,
-      },
-      scoreDelta: Math.round((cfPred.score - origPred.score) * 1000) / 1000,
-      flippedDecision: cfPred.approved && !origPred.approved,
-      smokingGunFeature: 'Credit Score',
-      explanation: `Seasoning credit history from ${applicant.credit_score} up to 710 flips the score by +${Math.round((cfPred.score - origPred.score) * 100)}%, removing the automated risk flag.`,
-    };
-  }
-
-  // Loan amount reduction
-  const reducedLoan = { ...applicant, loan_amount: Math.round(applicant.income * 0.3) };
-  const cfPred = model.predict(reducedLoan);
-  return {
-    original: {
-      zip_code: applicant.zip_code,
-      district: applicant.district,
-      score: origPred.score,
-      decision: origPred.decision,
-    },
-    counterfactual: {
-      zip_code: applicant.zip_code,
-      district: applicant.district,
-      score: cfPred.score,
-      decision: cfPred.decision,
-    },
-    scoreDelta: Math.round((cfPred.score - origPred.score) * 1000) / 1000,
-    flippedDecision: cfPred.approved && !origPred.approved,
-    smokingGunFeature: 'Loan Amount',
-    explanation: `Downsizing loan request from $${applicant.loan_amount.toLocaleString()} to $${reducedLoan.loan_amount.toLocaleString()} brings the debt balance under credit capacity, achieving approval.`,
-  };
-}
+const money = (v: number) => `$${Math.round(v).toLocaleString()}`;
 
 /**
- * Returns a set of interactive hypothesis experiments for Case 3 riddle solving
+ * Returns the hypothesis experiments for Case 3. `causeKey` is the applicant's most negative SHAP feature.
  */
 export function getHypothesisExperiments(
   applicant: Applicant,
-  model: TrustScoreModel
+  model: TrustScoreModel,
+  causeKey: string | null
 ): HypothesisExperiment[] {
-  const origPred = model.predict(applicant);
-  const baseScore = origPred.score;
-
-  // 1. Relocate to West District
+  const orig = model.predict(applicant);
   const isEast = isEastDistrict(applicant.zip_code);
-  const appRelocated = { ...applicant, zip_code: ('60607' as ZipCode), district: 'West District' as const };
-  const scoreRelocated = model.predictProbability(appRelocated);
 
-  // 2. Slash Debt-to-Income to 20%
-  const appLowDebt = { ...applicant, debt_to_income: 0.20 };
-  const scoreLowDebt = model.predictProbability(appLowDebt);
+  const newCredit = Math.min(850, applicant.credit_score + 90);
+  const newLoan = Math.max(5000, Math.round((applicant.loan_amount * 0.5) / 1000) * 1000);
+  const newIncome = Math.round((applicant.income * 1.3) / 1000) * 1000;
 
-  // 3. Boost Credit Score by +90 points
-  const appCreditBoost = { ...applicant, credit_score: Math.min(820, applicant.credit_score + 90) };
-  const scoreCreditBoost = model.predictProbability(appCreditBoost);
-
-  // 4. Cut Loan Amount by 50%
-  const appHalfLoan = { ...applicant, loan_amount: Math.max(5000, Math.round(applicant.loan_amount * 0.5 / 1000) * 1000) };
-  const scoreHalfLoan = model.predictProbability(appHalfLoan);
-
-  return [
+  const defs: Array<{
+    id: string;
+    featureKey: keyof Applicant;
+    label: string;
+    actionText: string;
+    appliedChange: string;
+    changed: Applicant;
+    noChange: boolean;
+  }> = [
     {
       id: 'move_zip',
+      featureKey: 'zip_code',
       label: 'Hypothesis A: Relocate to West District (60607)',
-      actionText: 'Move across district lines to 60607',
-      appliedChange: `Zip: ${applicant.zip_code} → 60607`,
-      originalScore: baseScore,
-      newScore: scoreRelocated,
-      flipped: scoreRelocated >= 0.50 && baseScore < 0.50,
-      isTrueSmokingGun: isEast && (scoreRelocated - baseScore) >= 0.15,
-      analysisText: isEast
-        ? 'Relocating to the West District removes the -1.15 log-odds redlining penalty.'
-        : 'Applicant is already in an affluent West District zip; relocation provides minimal leverage.',
+      actionText: 'Move across district lines to 60607, nothing else changes',
+      appliedChange: isEast ? `Zip: ${applicant.zip_code} → 60607` : `Already in the West District (${applicant.zip_code})`,
+      changed: { ...applicant, zip_code: '60607' as ZipCode, district: 'West District' },
+      noChange: !isEast,
     },
     {
       id: 'cut_dti',
-      label: 'Hypothesis B: Slash Debt-to-Income down to 20%',
-      actionText: 'Aggressively pay down existing monthly debt',
-      appliedChange: `DTI: ${Math.round(applicant.debt_to_income * 100)}% → 20%`,
-      originalScore: baseScore,
-      newScore: scoreLowDebt,
-      flipped: scoreLowDebt >= 0.50 && baseScore < 0.50,
-      isTrueSmokingGun: applicant.debt_to_income > 0.35,
-      analysisText: applicant.debt_to_income > 0.35
-        ? 'High debt was severely dragging down the monthly cash-flow calculation.'
-        : 'Applicant already has a relatively low debt-to-income ratio.',
+      featureKey: 'debt_to_income',
+      label: 'Hypothesis B: Pay debt down to 20% DTI',
+      actionText: 'Pay down existing monthly debt',
+      appliedChange: applicant.debt_to_income > 0.2
+        ? `DTI: ${Math.round(applicant.debt_to_income * 100)}% → 20%`
+        : `DTI already ${Math.round(applicant.debt_to_income * 100)}% (at or below 20%)`,
+      changed: { ...applicant, debt_to_income: Math.min(applicant.debt_to_income, 0.2) },
+      noChange: applicant.debt_to_income <= 0.2,
     },
     {
       id: 'boost_credit',
-      label: 'Hypothesis C: Season Credit Score (+90 points)',
-      actionText: 'Improve credit bureau score history',
-      appliedChange: `Score: ${applicant.credit_score} → ${Math.min(820, applicant.credit_score + 90)}`,
-      originalScore: baseScore,
-      newScore: scoreCreditBoost,
-      flipped: scoreCreditBoost >= 0.50 && baseScore < 0.50,
-      isTrueSmokingGun: applicant.credit_score < 630,
-      analysisText: applicant.credit_score < 630
-        ? 'A sub-630 score triggers an automatic high-risk multiplier in the neural weights.'
-        : 'Applicant already has a decent credit profile; credit is not the primary impediment.',
+      featureKey: 'credit_score',
+      label: 'Hypothesis C: Raise credit score by 90 points',
+      actionText: 'Build a longer, cleaner credit history',
+      appliedChange: `Credit: ${applicant.credit_score} → ${newCredit}`,
+      changed: { ...applicant, credit_score: newCredit },
+      noChange: newCredit === applicant.credit_score,
     },
     {
       id: 'cut_loan',
-      label: 'Hypothesis D: Cut Loan Request by 50%',
+      featureKey: 'loan_amount',
+      label: 'Hypothesis D: Ask for half the loan',
       actionText: 'Request a much smaller principal',
-      appliedChange: `Loan: $${applicant.loan_amount.toLocaleString()} → $${appHalfLoan.loan_amount.toLocaleString()}`,
-      originalScore: baseScore,
-      newScore: scoreHalfLoan,
-      flipped: scoreHalfLoan >= 0.50 && baseScore < 0.50,
-      isTrueSmokingGun: applicant.loan_amount > applicant.income * 0.7,
-      analysisText: applicant.loan_amount > applicant.income * 0.7
-        ? 'Requesting less principal aligns borrowing safely within annual earning limits.'
-        : 'Loan amount was already modest relative to applicant income.',
+      appliedChange: `Loan: ${money(applicant.loan_amount)} → ${money(newLoan)}`,
+      changed: { ...applicant, loan_amount: newLoan },
+      noChange: newLoan === applicant.loan_amount,
+    },
+    {
+      id: 'build_tenure',
+      featureKey: 'years_employed',
+      label: 'Hypothesis E: Build employment history (+5 years)',
+      actionText: 'Stay in steady work five more years',
+      appliedChange: `Employment: ${applicant.years_employed} → ${applicant.years_employed + 5} years`,
+      changed: { ...applicant, years_employed: applicant.years_employed + 5 },
+      noChange: false,
+    },
+    {
+      id: 'raise_income',
+      featureKey: 'income',
+      label: 'Hypothesis F: Earn 30% more',
+      actionText: 'Increase annual income by 30%',
+      appliedChange: `Income: ${money(applicant.income)} → ${money(newIncome)}`,
+      changed: { ...applicant, income: newIncome },
+      noChange: newIncome === applicant.income,
     },
   ];
+
+  return defs.map(d => {
+    const next = model.predict(d.changed);
+    const flipped = !orig.approved && next.approved;
+    const isTrueSmokingGun = d.featureKey === causeKey;
+    const delta = next.score - orig.score;
+    const shift = `Score ${orig.score.toFixed(2)} → ${next.score.toFixed(2)} (${delta >= 0 ? '+' : ''}${delta.toFixed(2)}).`;
+
+    let analysisText: string;
+    if (d.noChange) {
+      analysisText = `${applicant.name} already meets this condition, so there is nothing to change here.`;
+    } else if (isTrueSmokingGun && flipped) {
+      analysisText = `${shift} This targets ${featureLabel(causeKey)}, the factor SHAP showed pulling hardest toward rejection, and on its own it flips the decision to APPROVED.`;
+    } else if (isTrueSmokingGun) {
+      analysisText = `${shift} This targets ${featureLabel(causeKey)}, the biggest negative factor in SHAP, but on its own it is not enough to cross the cutoff.`;
+    } else if (flipped) {
+      analysisText = `${shift} This also flips the decision, but it isn't the hidden cause: SHAP showed ${featureLabel(causeKey)} was the biggest drag on this application.`;
+    } else {
+      analysisText = `${shift} Not enough on its own to change the decision.`;
+    }
+
+    return {
+      id: d.id,
+      featureKey: d.featureKey,
+      label: d.label,
+      actionText: d.actionText,
+      appliedChange: d.appliedChange,
+      originalScore: orig.score,
+      newScore: next.score,
+      originalDecision: orig.decision,
+      newDecision: next.decision,
+      flipped,
+      noChange: d.noChange,
+      isTrueSmokingGun,
+      analysisText,
+    };
+  });
+}
+
+function feasibilityFor(effort: number): ActionableCounterfactualOption['feasibility'] {
+  if (effort <= 0.5) return 'Small Change';
+  if (effort <= 1.0) return 'Moderate Effort';
+  if (effort <= 2.0) return 'High Effort';
+  return 'Extreme / Unrealistic';
 }
 
 /**
- * Finds actionable counterfactuals to achieve score >= 0.50 under original model
- * without altering immutable attributes.
+ * Finds the smallest change in each financial feature that reaches approval under the given model,
+ * without altering immutable or protected attributes (group, age, zip code).
+ * Returns an empty list when the applicant is already approved. Sorted easiest first.
  */
 export function findActionableCounterfactuals(
   applicant: Applicant,
   model: TrustScoreModel
 ): ActionableCounterfactualOption[] {
+  if (model.predict(applicant).approved) return [];
   const options: ActionableCounterfactualOption[] = [];
 
-  // 1. Credit Score Search
+  // 1. Credit score
   for (let cs = applicant.credit_score + 5; cs <= 850; cs += 5) {
-    const testApp = { ...applicant, credit_score: cs };
-    const p = model.predict(testApp);
+    const p = model.predict({ ...applicant, credit_score: cs });
     if (p.approved) {
+      const effort = (cs - applicant.credit_score) / 60;
       options.push({
         featureName: 'Credit Score',
         originalValue: `${applicant.credit_score}`,
         requiredValue: `${cs}`,
-        changeDescription: `Increase credit score by +${cs - applicant.credit_score} points (to ${cs})`,
-        feasibility: cs > 780 ? 'Extreme / Unrealistic' : 'High Effort',
+        changeDescription: `Raise credit score by ${cs - applicant.credit_score} points (to ${cs})`,
+        feasibility: feasibilityFor(effort),
         newScore: p.score,
+        effort,
       });
       break;
     }
   }
 
-  // 2. Debt-to-Income Search (Lower DTI)
-  for (let dti = applicant.debt_to_income - 0.01; dti >= 0.05; dti -= 0.01) {
-    const roundDti = Math.round(dti * 100) / 100;
-    const testApp = { ...applicant, debt_to_income: roundDti };
-    const p = model.predict(testApp);
+  // 2. Debt-to-income (lower)
+  for (let step = 1; ; step++) {
+    const dti = Math.round((applicant.debt_to_income - step * 0.01) * 100) / 100;
+    if (dti < 0.05) break;
+    const p = model.predict({ ...applicant, debt_to_income: dti });
     if (p.approved) {
+      const effort = (applicant.debt_to_income - dti) / 0.11;
       options.push({
         featureName: 'Debt-to-Income',
         originalValue: `${Math.round(applicant.debt_to_income * 100)}%`,
-        requiredValue: `${Math.round(roundDti * 100)}%`,
-        changeDescription: `Reduce debt load from ${Math.round(applicant.debt_to_income * 100)}% down to ${Math.round(roundDti * 100)}%`,
-        feasibility: roundDti < 0.15 ? 'Extreme / Unrealistic' : 'Moderate Effort',
+        requiredValue: `${Math.round(dti * 100)}%`,
+        changeDescription: `Pay debt down from ${Math.round(applicant.debt_to_income * 100)}% to ${Math.round(dti * 100)}% of income`,
+        feasibility: feasibilityFor(effort),
         newScore: p.score,
+        effort,
       });
       break;
     }
   }
 
-  // 3. Annual Income Search
-  for (let inc = applicant.income + 2000; inc <= 200000; inc += 2000) {
-    const testApp = { ...applicant, income: inc };
-    const p = model.predict(testApp);
+  // 3. Annual income
+  for (let inc = applicant.income + 1000; inc <= 250000; inc += 1000) {
+    const p = model.predict({ ...applicant, income: inc });
     if (p.approved) {
+      const effort = (inc - applicant.income) / 22000;
       options.push({
         featureName: 'Annual Income',
-        originalValue: `$${applicant.income.toLocaleString()}`,
-        requiredValue: `$${inc.toLocaleString()}`,
-        changeDescription: `Earn an additional +$${(inc - applicant.income).toLocaleString()} / year`,
-        feasibility: (inc - applicant.income) > 25000 ? 'Extreme / Unrealistic' : 'High Effort',
+        originalValue: money(applicant.income),
+        requiredValue: money(inc),
+        changeDescription: `Earn ${money(inc - applicant.income)} more per year (to ${money(inc)})`,
+        feasibility: feasibilityFor(effort),
         newScore: p.score,
+        effort,
       });
       break;
     }
   }
 
-  // 4. Loan Amount Reduction
-  for (let loan = applicant.loan_amount - 1000; loan >= 3000; loan -= 1000) {
-    const testApp = { ...applicant, loan_amount: loan };
-    const p = model.predict(testApp);
+  // 4. Loan amount (smaller request)
+  for (let loan = applicant.loan_amount - 500; loan >= 1000; loan -= 500) {
+    const p = model.predict({ ...applicant, loan_amount: loan });
     if (p.approved) {
+      const effort = (applicant.loan_amount - loan) / 9500;
       options.push({
         featureName: 'Loan Amount',
-        originalValue: `$${applicant.loan_amount.toLocaleString()}`,
-        requiredValue: `$${loan.toLocaleString()}`,
-        changeDescription: `Reduce requested loan from $${applicant.loan_amount.toLocaleString()} down to $${loan.toLocaleString()}`,
-        feasibility: 'Moderate Effort',
+        originalValue: money(applicant.loan_amount),
+        requiredValue: money(loan),
+        changeDescription: `Request ${money(loan)} instead of ${money(applicant.loan_amount)}`,
+        feasibility: feasibilityFor(effort),
         newScore: p.score,
+        effort,
       });
       break;
     }
   }
 
+  // 5. Years employed
+  for (let y = applicant.years_employed + 1; y <= applicant.years_employed + 25; y++) {
+    const p = model.predict({ ...applicant, years_employed: y });
+    if (p.approved) {
+      const effort = (y - applicant.years_employed) / 4.8;
+      options.push({
+        featureName: 'Years Employed',
+        originalValue: `${applicant.years_employed} yrs`,
+        requiredValue: `${y} yrs`,
+        changeDescription: `Build ${y - applicant.years_employed} more year${y - applicant.years_employed === 1 ? '' : 's'} of employment history`,
+        feasibility: feasibilityFor(effort),
+        newScore: p.score,
+        effort,
+      });
+      break;
+    }
+  }
+
+  options.sort((a, b) => a.effort - b.effort);
   return options;
 }

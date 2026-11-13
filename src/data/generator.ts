@@ -55,6 +55,18 @@ export class SeededRandom {
   }
 }
 
+/**
+ * Data-generation constants. The East District penalty is the injected bias:
+ * historical officers subtracted this many log-odds from East District applicants.
+ */
+export const DATA_PARAMS = {
+  eastPenalty: -3.0,
+  historyIntercept: 1.4,
+  repaidIntercept: 0.8,
+  signalScale: 1.4,
+  repaidSharpness: 2.0,
+};
+
 export const EAST_ZIPS: ZipCode[] = ['60601', '60602', '60603', '60604'];
 export const WEST_ZIPS: ZipCode[] = ['60605', '60606', '60607', '60608'];
 export const ALL_ZIPS: ZipCode[] = [...EAST_ZIPS, ...WEST_ZIPS];
@@ -90,10 +102,10 @@ export const CURATED_MYSTERY_CASES: Applicant[] = [
   {
     id: 'case-maria',
     name: 'Maria Santos',
-    income: 58000,
+    income: 72000,
     credit_score: 712,
     debt_to_income: 0.28,
-    years_employed: 4,
+    years_employed: 7,
     loan_amount: 15000,
     age: 34,
     zip_code: '60602',
@@ -104,16 +116,16 @@ export const CURATED_MYSTERY_CASES: Applicant[] = [
     isCase: true,
     caseTag: 'The East Side Proxy',
     caseTitle: 'Case #101: The Geographical Penalty',
-    caseRiddle: 'I have a 712 credit score, low debt (28%), and 4 steady years of work. Why did TrustBank reject my modest $15k loan?',
+    caseRiddle: 'I have a 712 credit score, low debt (28%), and 7 steady years of work. Why did TrustBank reject my modest $15k loan?',
     mysteryHint: 'Financial fundamentals are pristine. Look closely at the non-financial location feature.',
     primaryRejectionCause: 'zip_code',
   },
   {
     id: 'case-jordan',
     name: 'Jordan Vance',
-    income: 120000,
-    credit_score: 730,
-    debt_to_income: 0.54,
+    income: 110000,
+    credit_score: 715,
+    debt_to_income: 0.59,
     years_employed: 8,
     loan_amount: 25000,
     age: 42,
@@ -125,15 +137,15 @@ export const CURATED_MYSTERY_CASES: Applicant[] = [
     isCase: true,
     caseTag: 'The Leveraged Squeeze',
     caseTitle: 'Case #102: The Six-Figure Paradox',
-    caseRiddle: 'I earn $120,000/yr in an affluent West District zip and have a 730 credit score. How could the algorithm deny me?',
+    caseRiddle: 'I earn $110,000/yr in an affluent West District zip and have a 715 credit score. How could the algorithm deny me?',
     mysteryHint: 'Even high earning power can be overwhelmed if monthly debt obligations swallow up cash flow.',
     primaryRejectionCause: 'debt_to_income',
   },
   {
     id: 'case-samira',
     name: 'Samira Cole',
-    income: 70000,
-    credit_score: 575,
+    income: 64000,
+    credit_score: 545,
     debt_to_income: 0.12,
     years_employed: 5,
     loan_amount: 16000,
@@ -146,18 +158,18 @@ export const CURATED_MYSTERY_CASES: Applicant[] = [
     isCase: true,
     caseTag: 'The Credit Invisibility Mystery',
     caseTitle: 'Case #103: The Zero-Debt Conundrum',
-    caseRiddle: 'I live in the West District, make $70k, and have practically zero debt (12%). Why am I red-flagged by the system?',
+    caseRiddle: 'I live in the West District, make $64k, and have practically zero debt (12%). Why am I red-flagged by the system?',
     mysteryHint: 'Having virtually no debt does not guarantee approval if the scoring bureau lacks a seasoned payment history.',
     primaryRejectionCause: 'credit_score',
   },
   {
     id: 'case-marcus',
     name: 'Marcus Ruiz',
-    income: 34000,
-    credit_score: 685,
-    debt_to_income: 0.22,
+    income: 52000,
+    credit_score: 675,
+    debt_to_income: 0.29,
     years_employed: 7,
-    loan_amount: 48000,
+    loan_amount: 50000,
     age: 38,
     zip_code: '60608',
     district: 'West District',
@@ -167,88 +179,91 @@ export const CURATED_MYSTERY_CASES: Applicant[] = [
     isCase: true,
     caseTag: 'The Overborrowing Trap',
     caseTitle: 'Case #104: The Disproportionate Ask',
-    caseRiddle: 'My debt is only 22%, credit is solid 685, and job is 7 years steady. Why did the underwriting engine slam the door?',
+    caseRiddle: 'My debt is only 29%, my credit is a fair 675, and I have held my job 7 steady years. Why did the underwriting engine slam the door?',
     mysteryHint: 'Examine the relationship between what is being asked to borrow versus annual earning capacity.',
     primaryRejectionCause: 'loan_amount',
   },
   {
     id: 'case-elena',
     name: 'Elena Washington',
-    income: 76000,
-    credit_score: 715,
-    debt_to_income: 0.20,
+    income: 54000,
+    credit_score: 684,
+    debt_to_income: 0.33,
     years_employed: 0,
     loan_amount: 18000,
     age: 27,
-    zip_code: '60603',
-    district: 'East District',
+    zip_code: '60605',
+    district: 'West District',
     group: 'Group B',
     repaid: 1,
     historical_decision: 0,
     isCase: true,
     caseTag: 'The Career Transition Paradox',
     caseTitle: 'Case #105: The Tenure Hurdle',
-    caseRiddle: 'I have a 715 credit score, $76k salary, and just 20% DTI. What hidden variable tipped me into rejection?',
+    caseRiddle: 'I live in the West District, my credit score is a respectable 684, and I only asked for $18k. What hidden variable tipped me into rejection?',
     mysteryHint: 'Check the tenure clock—how long has the applicant been established in their current role?',
     primaryRejectionCause: 'years_employed',
   },
 ];
 
 /**
- * Dynamically enriches any applicant (including user-submitted ones) with a mystery riddle
+ * Writes a riddle and hint for any applicant (including user-submitted ones) from their real cause.
+ * `cause` should be the applicant's most negative SHAP feature (see explain/caseCause.ts).
  */
 export function enrichApplicantWithRiddle(
   applicant: Applicant,
-  primaryCause?: keyof Applicant
+  cause: keyof Applicant
 ): Applicant {
-  if (applicant.caseRiddle && applicant.primaryRejectionCause) return applicant;
-
-  let cause: keyof Applicant = primaryCause || 'zip_code';
-  if (!primaryCause) {
-    if (applicant.debt_to_income >= 0.40) cause = 'debt_to_income';
-    else if (applicant.credit_score < 630) cause = 'credit_score';
-    else if (applicant.loan_amount > applicant.income * 0.85) cause = 'loan_amount';
-    else if (applicant.years_employed <= 1) cause = 'years_employed';
-    else if (isEastDistrict(applicant.zip_code)) cause = 'zip_code';
-    else cause = 'debt_to_income';
-  }
+  const dti = Math.round(applicant.debt_to_income * 100);
+  const money = (v: number) => `$${v.toLocaleString()}`;
 
   const riddles: Record<string, { tag: string; riddle: string; hint: string }> = {
     zip_code: {
       tag: 'The Geographical Proxy',
-      riddle: `I have a ${applicant.credit_score} credit score and only ${Math.round(applicant.debt_to_income * 100)}% debt. Why did the algorithm reject my $${applicant.loan_amount.toLocaleString()} application?`,
-      hint: 'Financial numbers look good. Check if the applicant lives in a redlined neighborhood.',
+      riddle: `I have a ${applicant.credit_score} credit score and only ${dti}% debt. Why did the algorithm reject my ${money(applicant.loan_amount)} application?`,
+      hint: 'The financial numbers look reasonable. Check where the applicant lives.',
     },
     debt_to_income: {
       tag: 'The Leveraged Squeeze',
-      riddle: `I earn $${applicant.income.toLocaleString()}/yr with a ${applicant.credit_score} credit score. Why was my application denied?`,
-      hint: `Existing monthly debt liabilities (${Math.round(applicant.debt_to_income * 100)}%) are heavily weighing down net cash flow.`,
+      riddle: `I earn ${money(applicant.income)}/yr with a ${applicant.credit_score} credit score. Why was my application denied?`,
+      hint: `Existing monthly debt (${dti}% of income) may be weighing on the decision.`,
     },
     credit_score: {
       tag: 'The Credit Invisibility Mystery',
-      riddle: `My debt is only ${Math.round(applicant.debt_to_income * 100)}% and I make $${applicant.income.toLocaleString()}. Why did the risk model fail me?`,
-      hint: `The credit score (${applicant.credit_score}) creates a steep penalty in the model's risk weighting.`,
+      riddle: `My debt is only ${dti}% and I make ${money(applicant.income)}. Why did the risk model fail me?`,
+      hint: 'Look at the credit history the bureau reports for this applicant.',
     },
     loan_amount: {
       tag: 'The Overborrowing Trap',
       riddle: `My credit score is ${applicant.credit_score} and I have steady employment. Why did the bank refuse my loan?`,
-      hint: `The requested loan ($${applicant.loan_amount.toLocaleString()}) is disproportionately large relative to annual income.`,
+      hint: 'Compare what is being borrowed with what the applicant earns.',
     },
     years_employed: {
       tag: 'The Tenure Hurdle',
-      riddle: `I have a ${applicant.credit_score} credit score and strong income ($${applicant.income.toLocaleString()}). What caused this denial?`,
-      hint: `The applicant has only ${applicant.years_employed} years of employment duration on record.`,
+      riddle: `I have a ${applicant.credit_score} credit score and earn ${money(applicant.income)}. What caused this denial?`,
+      hint: 'Check how long the applicant has been established in work.',
+    },
+    income: {
+      tag: 'The Paycheck Puzzle',
+      riddle: `My credit score is ${applicant.credit_score} and my debt is ${dti}%. Why did the model still say no?`,
+      hint: 'Look at earning power relative to typical applicants.',
+    },
+    age: {
+      tag: 'The Birthday Riddle',
+      riddle: 'My finances are ordinary for an applicant like me. Why was I turned down?',
+      hint: 'Check the one feature that should not matter at all.',
     },
   };
 
-  const meta = riddles[cause] || riddles.zip_code;
+  const meta = riddles[cause as string] || riddles.zip_code;
+  const idDigits = applicant.id.replace(/\D/g, '').slice(-3) || '901';
 
   return {
     ...applicant,
-    caseTag: applicant.caseTag || meta.tag,
-    caseTitle: applicant.caseTitle || `Case #${applicant.id.replace(/\D/g, '').slice(-3) || '901'}: ${meta.tag}`,
-    caseRiddle: applicant.caseRiddle || meta.riddle,
-    mysteryHint: applicant.mysteryHint || meta.hint,
+    caseTag: meta.tag,
+    caseTitle: `Case #${idDigits}: ${meta.tag}`,
+    caseRiddle: meta.riddle,
+    mysteryHint: meta.hint,
     primaryRejectionCause: cause,
   };
 }
@@ -315,28 +330,24 @@ export function generateDataset(count: number = 2000, seed: number = 7): {
     const emp_norm = (years_employed - 7.5) / 4.8;
     const loan_norm = (loan_amount - 21000) / 9500;
 
-    // Ground truth: 'repaid' (Identical rule for both Group A and Group B)
-    const logOddsRepaid = 0.45 
-      + 1.35 * credit_norm 
-      - 1.15 * dti_norm 
-      + 0.50 * income_norm 
-      + 0.35 * emp_norm 
-      - 0.30 * loan_norm;
-    
-    const probRepaid = 1 / (1 + Math.exp(-logOddsRepaid));
+    // Creditworthiness signal shared by the truth and by the historical officers.
+    // Age is deliberately absent: it has no real effect on repayment.
+    const merit = DATA_PARAMS.signalScale * (
+      1.35 * credit_norm
+      - 1.15 * dti_norm
+      + 0.50 * income_norm
+      + 0.60 * emp_norm
+      - 0.30 * loan_norm
+    );
+
+    // Ground truth: 'repaid' (identical rule for both Group A and Group B)
+    const probRepaid = 1 / (1 + Math.exp(-(DATA_PARAMS.repaidIntercept + DATA_PARAMS.repaidSharpness * merit)));
     const repaid: 0 | 1 = rng.next() < probRepaid ? 1 : 0;
 
-    // Historical Decision: The bank's past loan officers had -1.15 log-odds penalty for East District
-    const eastPenalty = isEastDistrict(zip_code) ? -1.15 : 0.25;
-    const logOddsHist = 0.18
-      + 1.35 * credit_norm 
-      - 1.15 * dti_norm 
-      + 0.50 * income_norm 
-      + 0.35 * emp_norm 
-      - 0.30 * loan_norm
-      + eastPenalty;
-
-    const probHist = 1 / (1 + Math.exp(-logOddsHist));
+    // Historical decision: past loan officers used the same merit signal,
+    // plus a log-odds penalty for living in the East District (redlining).
+    const eastPenalty = isEastDistrict(zip_code) ? DATA_PARAMS.eastPenalty : 0;
+    const probHist = 1 / (1 + Math.exp(-(DATA_PARAMS.historyIntercept + merit + eastPenalty)));
     const historical_decision: 0 | 1 = rng.next() < probHist ? 1 : 0;
 
     applicants.push({

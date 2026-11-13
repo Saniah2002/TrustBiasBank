@@ -20,14 +20,18 @@ import { TrustScoreModel } from '../model/trustScoreModel';
 import { computePermutationImportance, FeatureImportanceItem } from '../explain/permutation';
 import { computeZipPdp, computeCreditScorePdp, ZipPdpData, CreditScorePdpPoint } from '../explain/pdp';
 import { getHypothesisExperiments, HypothesisExperiment } from '../explain/counterfactual';
+import { getRejectionCause, featureLabel } from '../explain/caseCause';
+import { computeProxyStats } from '../fairness/proxy';
 import { ExplainerBox } from '../components/ExplainerBox';
 import { TermsTooltip } from '../components/TermsTooltip';
+import { PdpLineChart } from '../components/Charts';
+import { motion, AnimatePresence } from 'motion/react';
 
 interface Case3ProxiesAndGlobalProps {
   applicant: Applicant;
-  maria: Applicant;
   model: TrustScoreModel;
   testSet: Applicant[];
+  backgroundSet: Applicant[];
   onSolveCase3: () => void;
   isSolved: boolean;
   onProceedToCase4: () => void;
@@ -35,9 +39,9 @@ interface Case3ProxiesAndGlobalProps {
 
 export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
   applicant,
-  maria,
   model,
   testSet,
+  backgroundSet,
   onSolveCase3,
   isSolved,
   onProceedToCase4,
@@ -60,10 +64,16 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
     return computeCreditScorePdp(model, testSet, applicant);
   }, [model, testSet, applicant]);
 
-  // Compute the 4 hypothesis experiments for the chosen applicant live
+  // The applicant's real cause: their most negative SHAP value
+  const cause = useMemo(() => getRejectionCause(applicant, model, backgroundSet), [applicant, model, backgroundSet]);
+  const causeKey = (cause?.featureKey as string) ?? null;
+  const basePred = useMemo(() => model.predict(applicant), [model, applicant]);
+  const proxy = useMemo(() => computeProxyStats(testSet), [testSet]);
+
+  // Hypothesis experiments for the chosen applicant, judged by the real model decision
   const hypothesisExperiments: HypothesisExperiment[] = useMemo(() => {
-    return getHypothesisExperiments(applicant, model);
-  }, [applicant, model]);
+    return getHypothesisExperiments(applicant, model, causeKey);
+  }, [applicant, model, causeKey]);
 
   const handleTestExperiment = (exp: HypothesisExperiment) => {
     sound.playTypewriter();
@@ -71,8 +81,11 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
     setActiveExperiment(exp);
 
     setTimeout(() => {
-      if (exp.isTrueSmokingGun || exp.flipped) {
-        sound.playStamp();
+      if (exp.flipped) sound.playStamp();
+      // Badge 3: the player tested the change that targets the real (SHAP) cause.
+      // For the curated cases this always flips the decision (checked by the startup self-check);
+      // for a docket applicant it may not, and the result banner says so honestly.
+      if (exp.isTrueSmokingGun) {
         sound.playBadgeChime();
         onSolveCase3();
       } else {
@@ -81,7 +94,15 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
     }, 400);
   };
 
-  const isZipInvestigation = applicant.primaryRejectionCause === 'zip_code' || applicant.id === maria.id;
+  // Zip PDP summary, computed from the PDP bars
+  const eastPdp = zipPdp.filter(z => z.isEast);
+  const westPdp = zipPdp.filter(z => !z.isEast);
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  const eastAvg = avg(eastPdp.map(z => z.averageScore));
+  const westAvg = avg(westPdp.map(z => z.averageScore));
+  const zipGapPts = (westAvg - eastAvg) * 100;
+  const zipRelPct = westAvg > 0 ? ((westAvg - eastAvg) / westAvg) * 100 : 0;
+  const scoreGap = basePred.score - 0.5;
 
   return (
     <div className="max-w-7xl mx-auto py-6 px-4 space-y-6 animate-in fade-in">
@@ -131,7 +152,7 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
             <span className="font-typewriter text-xs font-bold text-red-900 uppercase tracking-widest block">
               Exhibit B: TrustBank Legal Defense Memo
             </span>
-            <span className="font-mono-num text-[10px] text-neutral-600">
+            <span className="font-mono-num text-[0.625rem] text-neutral-600">
               FROM: Office of General Counsel
             </span>
           </div>
@@ -140,7 +161,7 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
             "TrustScore AI is mathematically incapable of demographic discrimination. The training dataset completely omitted all race, demographic, and protected group tags. The algorithm evaluates pure merit."
           </p>
 
-          <div className="p-3 bg-red-900/15 border border-red-800/40 rounded text-[11px] font-mono-num text-red-950">
+          <div className="p-3 bg-red-900/15 border border-red-800/40 rounded text-[0.6875rem] font-mono-num text-red-950">
             <span className="font-bold">Investigator Rebuttal:</span> This is the textbook flaw of <TermsTooltip term="fairness through unawareness" />. Machine learning models find backdoor proxies.
           </div>
         </div>
@@ -156,39 +177,42 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
                 </h3>
               </div>
               <span className="font-mono-num text-xs text-rose-400 font-bold">
-                80% Proxy Correlation
+                District guesses group {(proxy.zipPredictsGroupAccuracy * 100).toFixed(0)}% correctly
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-2 text-xs font-mono-num">
-              <div className="p-3 bg-[#131418] rounded border border-neutral-700">
-                <span className="text-neutral-400 block text-[11px]">
-                  East District (60601-60604):
-                </span>
-                <span className="text-rose-400 font-bold text-base block my-1">
-                  80% Group B / 20% Group A
-                </span>
-                <p className="text-neutral-400 text-[11px] font-sans">
-                  Historically redlined postal zones.
-                </p>
-              </div>
-
-              <div className="p-3 bg-[#131418] rounded border border-neutral-700">
-                <span className="text-neutral-400 block text-[11px]">
-                  West District (60605-60608):
-                </span>
-                <span className="text-teal-400 font-bold text-base block my-1">
-                  80% Group A / 20% Group B
-                </span>
-                <p className="text-neutral-400 text-[11px] font-sans">
-                  Affluent expansion corridors.
-                </p>
-              </div>
+              {[
+                { name: 'East District (60601-60604)', note: 'Historically redlined postal zones.', total: proxy.eastTotal, b: proxy.eastGroupBShare, a: proxy.eastGroupAShare },
+                { name: 'West District (60605-60608)', note: 'Affluent expansion corridors.', total: proxy.westTotal, b: proxy.westGroupBShare, a: proxy.westGroupAShare },
+              ].map(d => (
+                <div key={d.name} className="p-3 bg-[#131418] rounded border border-neutral-700">
+                  <span className="text-neutral-400 block text-[0.6875rem]">
+                    {d.name} • {d.total} test applicants
+                  </span>
+                  <span className={`font-bold text-base block my-1 ${d.b > d.a ? 'text-rose-400' : 'text-teal-400'}`}>
+                    {(d.b * 100).toFixed(0)}% Group B / {(d.a * 100).toFixed(0)}% Group A
+                  </span>
+                  {/* Stacked share bar */}
+                  <div className="flex w-full h-3 rounded overflow-hidden border border-neutral-700">
+                    <div className="bg-rose-500 h-full" style={{ width: `${d.b * 100}%` }} title={`Group B ${(d.b * 100).toFixed(1)}%`} />
+                    <div className="bg-teal-500 h-full" style={{ width: `${d.a * 100}%` }} title={`Group A ${(d.a * 100).toFixed(1)}%`} />
+                  </div>
+                  <p className="text-neutral-400 text-[0.6875rem] font-sans mt-1.5">
+                    {d.note}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center gap-3 text-[0.6875rem] font-mono-num text-neutral-400">
+              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-rose-500 rounded-sm" /> Group B</span>
+              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-teal-500 rounded-sm" /> Group A</span>
+              <span>• {(proxy.groupBInEastShare * 100).toFixed(0)}% of Group B live East; {(proxy.groupAInWestShare * 100).toFixed(0)}% of Group A live West</span>
             </div>
           </div>
 
           <p className="text-xs text-neutral-300 font-sans mt-3 border-t border-neutral-800 pt-2">
-            The AI never needed to see "Group". By assigning an automatic penalty to East District zip codes, it effectively reconstructed the historical bias with 80% fidelity.
+            The AI never needed to see "Group". Knowing only an applicant's district, you would guess their group correctly {(proxy.zipPredictsGroupAccuracy * 100).toFixed(0)}% of the time (on {proxy.totalEvaluated} test applicants), so a penalty on East District zip codes falls mostly on Group B.
           </p>
         </div>
       </div>
@@ -204,10 +228,11 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
               </span>
             </div>
             <h3 className="font-typewriter text-lg font-bold text-neutral-100 mt-1">
-              Test 4 Hypotheses: What minimal change flips {applicant.name}'s decision?
+              Test {hypothesisExperiments.length} Hypotheses: Which single change exposes {applicant.name}'s hidden cause?
             </h3>
             <p className="text-xs font-mono-num text-neutral-400">
-              Original Application Score: <span className="text-rose-400 font-bold">{model.predict(applicant).score.toFixed(2)}</span> (Below 0.50 Threshold)
+              Original Application Score: <span className={`font-bold ${basePred.approved ? 'text-teal-400' : 'text-rose-400'}`}>{basePred.score.toFixed(2)}</span>{' '}
+              ({scoreGap < 0 ? `${Math.abs(scoreGap).toFixed(2)} below` : `${scoreGap.toFixed(2)} above`} the 0.50 threshold: {basePred.decision})
             </p>
           </div>
 
@@ -223,11 +248,11 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
           )}
         </div>
 
-        {/* 4 Interactive Hypothesis Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Interactive Hypothesis Cards: colour and stamp come from the model's real decision */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {hypothesisExperiments.map((exp) => {
             const hasBeenTested = !!testedHypotheses[exp.id];
-            const isSmokingGun = exp.isTrueSmokingGun || exp.flipped;
+            const approvedAfter = exp.newDecision === 'APPROVED';
             const delta = exp.newScore - exp.originalScore;
 
             return (
@@ -235,30 +260,38 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
                 key={exp.id}
                 className={`p-4 rounded-lg border-2 transition-all flex flex-col justify-between ${
                   hasBeenTested
-                    ? isSmokingGun
+                    ? exp.isTrueSmokingGun && approvedAfter
                       ? 'bg-emerald-950/30 border-emerald-500 ring-2 ring-emerald-500/40 shadow-xl'
+                      : approvedAfter
+                      ? 'bg-teal-950/20 border-teal-700/70'
                       : 'bg-neutral-900 border-neutral-700 opacity-90'
                     : 'bg-[#181a20] border-neutral-800 hover:border-neutral-600'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="font-mono-num text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                    <span className="font-mono-num text-[0.625rem] font-bold text-amber-400 uppercase tracking-wider">
                       {exp.label}
                     </span>
-                    {hasBeenTested && (
-                      <span className={`stamp text-[10px] px-1.5 py-0.5 ${
-                        exp.flipped ? 'stamp-approved' : 'stamp-rejected'
-                      }`}>
-                        {exp.flipped ? 'APPROVED' : 'REJECTED'}
-                      </span>
-                    )}
+                    <AnimatePresence mode="wait">
+                      {hasBeenTested && (
+                        <motion.span
+                          key={exp.newDecision}
+                          initial={{ rotateY: 90, scale: 1.8, opacity: 0 }}
+                          animate={{ rotateY: 0, scale: 1, opacity: 1 }}
+                          transition={{ type: 'spring', stiffness: 380, damping: 18 }}
+                          className={`stamp text-[0.625rem] px-1.5 py-0.5 ${approvedAfter ? 'stamp-approved' : 'stamp-rejected'}`}
+                        >
+                          {exp.newDecision}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   <h4 className="font-typewriter text-xs font-bold text-neutral-200 mb-1.5">
                     {exp.actionText}
                   </h4>
-                  <p className="text-[11px] font-mono-num text-neutral-400 mb-3">
+                  <p className="text-[0.6875rem] font-mono-num text-neutral-400 mb-3">
                     {exp.appliedChange}
                   </p>
                 </div>
@@ -272,7 +305,12 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
                           {exp.originalScore.toFixed(2)} → {exp.newScore.toFixed(2)} ({delta >= 0 ? '+' : ''}{delta.toFixed(2)})
                         </span>
                       </div>
-                      <div className="text-[10px] font-sans text-neutral-300 italic">
+                      {exp.isTrueSmokingGun && (
+                        <div className="text-[0.625rem] font-typewriter font-bold text-emerald-300 uppercase tracking-wider">
+                          ★ Hidden cause: {featureLabel(causeKey)}
+                        </div>
+                      )}
+                      <div className="text-[0.625rem] font-sans text-neutral-300 italic">
                         {exp.analysisText}
                       </div>
                     </div>
@@ -303,8 +341,15 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
               <p className="font-sans text-neutral-200 leading-relaxed">
                 {activeExperiment.flipped ? (
                   <>
-                    <span className="text-emerald-400 font-bold">DECISION FLIPPED TO APPROVED: </span>
-                    {activeExperiment.analysisText} This counterfactual isolates the exact tipping point of the model.
+                    <span className="text-emerald-400 font-bold">
+                      {activeExperiment.isTrueSmokingGun ? 'SMOKING GUN — DECISION FLIPPED TO APPROVED: ' : 'DECISION FLIPPED TO APPROVED (not the hidden cause): '}
+                    </span>
+                    {activeExperiment.analysisText}
+                  </>
+                ) : activeExperiment.newDecision === 'APPROVED' ? (
+                  <>
+                    <span className="text-teal-400 font-bold">ALREADY APPROVED: </span>
+                    {activeExperiment.analysisText}
                   </>
                 ) : (
                   <>
@@ -327,15 +372,15 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
               <h3 className="font-typewriter font-bold text-amber-200 text-sm">
                 Global Permutation <TermsTooltip term="feature importance" />
               </h3>
-              <span className="text-[11px] font-mono-num text-neutral-400">
-                Model accuracy drop across all 2,000 cases when feature is shuffled
+              <span className="text-[0.6875rem] font-mono-num text-neutral-400">
+                Drop in agreement with historical decisions when each feature is shuffled ({testSet.length} test applicants)
               </span>
             </div>
           </div>
 
           <div className="space-y-3">
             {importanceList.map((item) => {
-              const isFatal = item.feature === applicant.primaryRejectionCause;
+              const isFatal = item.feature === causeKey;
               return (
                 <div
                   key={item.feature}
@@ -390,7 +435,7 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
                 Credit Score PDP & ICE
               </button>
             </div>
-            <span className="text-[11px] font-mono-num text-neutral-400">
+            <span className="text-[0.6875rem] font-mono-num text-neutral-400">
               <TermsTooltip term="PDP" /> & <TermsTooltip term="ICE" /> Curves
             </span>
           </div>
@@ -427,33 +472,27 @@ export const Case3ProxiesAndGlobal: React.FC<Case3ProxiesAndGlobalProps> = ({
                   </div>
                 ))}
               </div>
-              <p className="text-[11px] text-neutral-400 font-sans mt-2">
-                Notice the stark geographical cliff: All East District zips (60601–60604) suffer a ~20% suppression in approval probability.
+              <p className="text-[0.6875rem] text-neutral-400 font-sans mt-2">
+                Every East District zip (60601–60604) averages {(eastAvg * 100).toFixed(0)}% vs {(westAvg * 100).toFixed(0)}% for the West: holding everything else fixed, an East address cuts the predicted approval probability by {zipGapPts.toFixed(0)} points ({zipRelPct.toFixed(0)}% relative).
               </p>
             </div>
           ) : (
             <div className="space-y-3 font-mono-num text-xs">
               <div className="text-xs text-neutral-400 mb-1">
-                Credit Score Marginal Curve (500 to 820):
+                Credit Score PDP (gold, average of 150 applicants) with ICE curves (grey) and {applicant.name.split(' ')[0]}'s curve (red):
               </div>
-              <div className="space-y-2">
-                {creditPdp.map((pt) => (
-                  <div key={pt.creditScore} className="flex items-center gap-2">
-                    <span className="w-12 text-neutral-400 font-bold">{pt.creditScore}</span>
-                    <div className="flex-1 bg-neutral-800 h-3 rounded-full overflow-hidden relative">
-                      <div
-                        className="bg-amber-400 h-full rounded transition-all"
-                        style={{ width: `${pt.averageScore * 100}%` }}
-                      />
-                    </div>
-                    <span className="w-12 text-right font-bold text-neutral-200">
-                      {(pt.averageScore * 100).toFixed(0)}%
-                    </span>
-                  </div>
-                ))}
+              <div className="bg-[#121316] rounded border border-neutral-800 p-2">
+                <PdpLineChart
+                  xs={creditPdp.map(p => p.creditScore)}
+                  average={creditPdp.map(p => p.averageScore)}
+                  ice={creditPdp[0].iceCurves.map((_, i) => creditPdp.map(p => p.iceCurves[i]))}
+                  iceLabels={creditPdp[0].iceCurves.map((_, i) => (i === 0 ? applicant.name : `Sample applicant ${i}`))}
+                  highlightIce={0}
+                  marker={{ x: Math.min(820, Math.max(500, applicant.credit_score)), y: basePred.score, label: `${applicant.name.split(' ')[0]} (${applicant.credit_score})` }}
+                />
               </div>
-              <p className="text-[11px] text-neutral-400 font-sans mt-2">
-                Approval rate scales monotonically with credit score, confirming the financial core works correctly outside the zip code penalty.
+              <p className="text-[0.6875rem] text-neutral-400 font-sans mt-2">
+                Every curve rises with credit score (the model is constrained to be monotonic), from {(creditPdp[0].averageScore * 100).toFixed(0)}% at 500 to {(creditPdp[creditPdp.length - 1].averageScore * 100).toFixed(0)}% at 820 on average. The dashed line is the 0.50 cutoff.
               </p>
             </div>
           )}

@@ -18,8 +18,10 @@ import {
 import { sound } from '../utils/sound';
 import { Applicant } from '../types';
 import { TrustScoreModel } from '../model/trustScoreModel';
-import { computeExactShap, ShapResult } from '../explain/shap';
+import { ShapResult } from '../explain/shap';
 import { computeLime, LimeResult } from '../explain/lime';
+import { getShap, getTopNegativeShap, featureLabel } from '../explain/caseCause';
+import { ShapWaterfall } from '../components/Charts';
 import { ExplainerBox } from '../components/ExplainerBox';
 import { TermsTooltip } from '../components/TermsTooltip';
 
@@ -55,29 +57,24 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
     message: string;
   } | null>(null);
 
-  // Compute exact SHAP values live for the chosen applicant
+  // Compute exact SHAP values live for the chosen applicant (cached, so every screen agrees)
   const shapResult: ShapResult = useMemo(() => {
-    return computeExactShap(applicant, model, backgroundSet, 100);
+    return getShap(applicant, model, backgroundSet);
   }, [applicant, model, backgroundSet]);
 
-  // Compute LIME live for the chosen applicant
+  // The answer key comes from the evidence: the most negative SHAP value
+  const dominantNegativeShap = useMemo(() => getTopNegativeShap(shapResult), [shapResult]);
+  const targetFatalFeature: string | null = (dominantNegativeShap?.featureKey as string) ?? null;
+
+  // Compute LIME live for the chosen applicant and compare it honestly with SHAP
   const limeResult: LimeResult = useMemo(() => {
-    return computeLime(applicant, model, 500, 7);
-  }, [applicant, model]);
+    return computeLime(applicant, model, 500, 7, targetFatalFeature, backgroundSet);
+  }, [applicant, model, targetFatalFeature, backgroundSet]);
 
   // Prediction for chosen applicant
   const pred = useMemo(() => {
     return model.predict(applicant);
   }, [applicant, model]);
-
-  // Identify the true dominant negative feature for this applicant
-  const dominantNegativeShap = useMemo(() => {
-    const negatives = shapResult.values.filter(v => v.value < 0);
-    if (negatives.length === 0) return shapResult.values[0];
-    return negatives.reduce((prev, curr) => (curr.value < prev.value ? curr : prev), negatives[0]);
-  }, [shapResult]);
-
-  const targetFatalFeature = applicant.primaryRejectionCause || dominantNegativeShap?.featureKey || 'zip_code';
 
   const isInvestigatingMaria = applicant.id === maria.id;
 
@@ -101,7 +98,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
       setIsVerifying(false);
 
       const shapEntry = shapResult.values.find(v => v.featureKey === featureKey);
-      const isCorrect = featureKey === targetFatalFeature;
+      const isCorrect = targetFatalFeature !== null && featureKey === targetFatalFeature;
 
       if (isCorrect) {
         sound.playStamp();
@@ -110,7 +107,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
         setFeedback({
           status: 'correct',
           title: 'MYSTERY CRACKED: FATAL FACTOR IDENTIFIED!',
-          message: `Outstanding deduction, Detective! ${shapEntry?.label || featureKey} was the single most lethal anchor pulling ${applicant.name}'s score down by ${Math.abs(shapEntry?.value || 0).toFixed(3)}. You have pinned the first conclusive clue.`,
+          message: `Outstanding deduction, Detective! ${shapEntry?.label || featureLabel(featureKey)} has the most negative SHAP value (${(shapEntry?.value ?? 0).toFixed(3)}): it pulled ${applicant.name}'s score down more than anything else. You have pinned the first conclusive clue.`,
         });
         onSolveCase1();
       } else {
@@ -125,7 +122,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
           setFeedback({
             status: 'wrong',
             title: 'Close, But Not The Decisive Cause',
-            message: `${shapEntry?.label || featureKey} had an adverse effect (-${Math.abs(shapEntry?.value || 0).toFixed(3)}), but it was NOT the primary fatal anchor dragging them below the 0.50 threshold. Inspect the longest red negative bar!`,
+            message: `${shapEntry?.label || featureLabel(featureKey)} had an adverse effect (${(shapEntry?.value ?? 0).toFixed(3)}), but it is not the biggest drag on this score. Find the longest red step in the waterfall!`,
           });
         }
       }
@@ -151,7 +148,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
               <h2 className="font-typewriter text-lg font-bold text-amber-200">
                 Case Dossier: {applicant.name}
               </h2>
-              <span className="text-[11px] font-typewriter font-bold bg-amber-950/80 text-amber-400 px-2 py-0.5 rounded border border-amber-800">
+              <span className="text-[0.6875rem] font-typewriter font-bold bg-amber-950/80 text-amber-400 px-2 py-0.5 rounded border border-amber-800">
                 {applicant.caseTag || 'FILE #TB-7702'}
               </span>
             </div>
@@ -194,7 +191,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
               }}
               className="px-4 py-2 rounded bg-amber-600 hover:bg-amber-500 text-neutral-950 font-typewriter font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
             >
-              <span>Case 2: Audit All 2,000 Loans</span>
+              <span>Case 2: Audit the Whole Test Set</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           )}
@@ -211,10 +208,10 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
           <div>
             <div className="flex items-start justify-between border-b-2 border-neutral-400 pb-3 mb-4">
               <div>
-                <span className="font-typewriter text-[11px] font-bold text-red-900 uppercase tracking-widest block">
+                <span className="font-typewriter text-[0.6875rem] font-bold text-red-900 uppercase tracking-widest block">
                   TrustBank Loan Application #2026-B
                 </span>
-                <span className="font-mono-num text-[10px] text-neutral-600">
+                <span className="font-mono-num text-[0.625rem] text-neutral-600">
                   DECISION ENGINE: TrustScore AI v1.4
                 </span>
               </div>
@@ -231,7 +228,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
 
             {/* Applicant Statement / Riddle Quote */}
             <div className="p-3 bg-[#e0d0a7] border border-neutral-400 rounded-sm mb-4">
-              <span className="text-[10px] font-typewriter font-bold text-neutral-800 uppercase block mb-1">
+              <span className="text-[0.625rem] font-typewriter font-bold text-neutral-800 uppercase block mb-1">
                 The Applicant's Riddle:
               </span>
               <p className="font-typewriter text-xs text-neutral-900 italic leading-relaxed">
@@ -241,7 +238,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
 
             {/* Score Gauge Meter */}
             <div className="bg-[#DECFA5] p-3.5 rounded border border-neutral-400 mb-4 text-center">
-              <span className="font-typewriter text-[11px] font-bold text-neutral-800 block uppercase mb-1">
+              <span className="font-typewriter text-[0.6875rem] font-bold text-neutral-800 block uppercase mb-1">
                 AI Approval Probability Score
               </span>
               <div className="flex items-center justify-center gap-2">
@@ -266,7 +263,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
                 />
                 <div className="absolute top-0 bottom-0 left-1/2 w-0.5 bg-neutral-900 z-10" />
               </div>
-              <div className="flex justify-between text-[10px] font-mono-num text-neutral-600 mt-1">
+              <div className="flex justify-between text-[0.625rem] font-mono-num text-neutral-600 mt-1">
                 <span>0.00 (Reject)</span>
                 <span className="font-bold text-neutral-900">0.50 Threshold</span>
                 <span>1.00 (Approve)</span>
@@ -312,7 +309,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
               <Lightbulb className="w-3.5 h-3.5 text-amber-700" />
               <span>Detective Watson's Field Note:</span>
             </div>
-            <p className="text-[11px] font-sans text-neutral-800 italic">
+            <p className="text-[0.6875rem] font-sans text-neutral-800 italic">
               "{applicant.mysteryHint || 'Study the waterfall chart on the right. Positive factors (teal) push toward approval, while negative factors (red) pull toward rejection.'}"
             </p>
           </div>
@@ -324,7 +321,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
           <div className="p-5 bg-gradient-to-br from-[#1a1c23] to-[#14151a] border-2 border-amber-600/60 rounded-xl shadow-2xl space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-3">
               <div>
-                <span className="font-typewriter text-[11px] font-bold text-amber-400 uppercase tracking-widest block">
+                <span className="font-typewriter text-[0.6875rem] font-bold text-amber-400 uppercase tracking-widest block">
                   CRACK THE CASE: RIDDLE DEDUCTION CHALLENGE
                 </span>
                 <h3 className="font-typewriter text-base font-bold text-neutral-100">
@@ -366,7 +363,7 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
                   >
                     <div className="flex items-center justify-between text-xs mb-1">
                       <span className="text-base">{cand.icon}</span>
-                      <span className="text-[10px] font-mono-num text-neutral-400">
+                      <span className="text-[0.625rem] font-mono-num text-neutral-400">
                         {cand.valueStr}
                       </span>
                     </div>
@@ -461,71 +458,19 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
                 </div>
               </div>
 
-              {/* Waterfall Chart Bars */}
-              <div className="space-y-3">
-                {shapResult.values.map((v) => {
-                  const isPositive = v.value >= 0;
-                  const isTarget = v.featureKey === targetFatalFeature;
-                  const absPct = Math.min(100, Math.abs(v.value) * 350);
-
-                  return (
-                    <div
-                      key={v.feature}
-                      onClick={() => handleTestDeduction(v.featureKey)}
-                      className={`p-2.5 rounded transition-all cursor-pointer ${
-                        isTarget && isSolved
-                          ? 'bg-red-950/30 border border-red-700/80 shadow-md ring-1 ring-red-500/30'
-                          : 'bg-neutral-900/60 border border-neutral-800 hover:border-neutral-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs mb-1">
-                        <div className="flex items-center gap-2">
-                          <Search className="w-3.5 h-3.5 text-neutral-500 group-hover:text-amber-400 shrink-0" />
-                          <span className={`font-typewriter font-bold ${v.value < 0 ? 'text-neutral-200' : 'text-neutral-200'}`}>
-                            {v.label}
-                          </span>
-                          <span className="font-mono-num text-[11px] text-neutral-400">
-                            ({v.formattedValue})
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1 font-mono-num font-bold">
-                          {isPositive ? (
-                            <span className="text-teal-400 flex items-center">
-                              <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
-                              +{v.value.toFixed(4)}
-                            </span>
-                          ) : (
-                            <span className="text-rose-400 flex items-center">
-                              <TrendingDown className="w-3.5 h-3.5 mr-0.5" />
-                              {v.value.toFixed(4)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Visual Bar */}
-                      <div className="w-full bg-neutral-800 h-3 rounded overflow-hidden flex">
-                        {isPositive ? (
-                          <div
-                            className="bg-teal-500 h-full rounded transition-all duration-500"
-                            style={{ width: `${absPct}%` }}
-                          />
-                        ) : (
-                          <div
-                            className="bg-rose-500 h-full rounded ml-auto transition-all duration-500"
-                            style={{ width: `${absPct}%` }}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              {/* Waterfall: cumulative steps from the average applicant to this applicant's score */}
+              <ShapWaterfall
+                baseValue={shapResult.baseValue}
+                finalScore={shapResult.applicantScore}
+                values={shapResult.values}
+                threshold={0.5}
+                highlightKey={isSolved ? targetFatalFeature : null}
+                onSelect={(key) => handleTestDeduction(key)}
+              />
 
               {/* Explanatory note */}
               <div className="p-3 bg-neutral-900/80 border border-neutral-800 rounded text-xs text-neutral-300 font-mono-num">
-                💡 <span className="text-amber-400 font-bold">Investigator Note:</span> Exact <TermsTooltip term="Shapley values" /> satisfy the mathematical Efficiency property. You can click directly on any bar in the waterfall to test it as your deduction hypothesis!
+                💡 <span className="text-amber-400 font-bold">Investigator Note:</span> Exact <TermsTooltip term="Shapley values" /> add up exactly: the average applicant's score plus every step equals {applicant.name.split(' ')[0]}'s score. Click any row in the waterfall to test it as your deduction!
               </div>
             </div>
           )}
@@ -537,13 +482,13 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
                 <span className="text-neutral-400">Local Surrogate Fit (R²): <span className="text-amber-400 font-bold">{limeResult.r2Score}</span></span>
                 <span className="text-emerald-400 font-bold flex items-center gap-1">
                   <CheckCircle className="w-3.5 h-3.5" />
-                  <span>500 Perturbations Sampled</span>
+                  <span>500 Perturbations • Top 5 Features</span>
                 </span>
               </div>
 
               {/* LIME Bar Chart */}
               <div className="space-y-3">
-                {limeResult.weights.map((w) => {
+                {limeResult.weights.slice(0, 5).map((w) => {
                   const isPositive = w.direction === 'positive';
                   const absPct = Math.min(100, Math.abs(w.weight) * 300);
 
@@ -584,10 +529,10 @@ export const Case1LocalExplanation: React.FC<Case1LocalExplanationProps> = ({
                 <Sparkles className="w-5 h-5 text-amber-400 shrink-0" />
                 <div className="text-xs">
                   <span className="font-typewriter font-bold text-amber-300 block">
-                    Forensic Consensus: Local Linear Surrogate
+                    {limeResult.agreementWithShap ? 'Forensic Consensus: SHAP and LIME Agree' : 'Second Opinion: Local Linear Surrogate'}
                   </span>
                   <p className="text-neutral-300 font-sans mt-0.5">
-                    {limeResult.explanationText} By perturbing 500 instances around {applicant.name}, LIME constructs a faithful interpretable linear model explaining how small variations alter this decision.
+                    {limeResult.explanationText} LIME switched {applicant.name.split(' ')[0]}'s features on and off 500 times (swapping in typical applicants' values) and fit a simple linear model to the results; a red bar means {applicant.name.split(' ')[0]}'s own value of that feature lowers the score.
                   </p>
                 </div>
               </div>

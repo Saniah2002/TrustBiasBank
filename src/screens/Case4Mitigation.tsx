@@ -4,68 +4,65 @@ import {
   Award,
   ChevronRight,
   CheckCircle,
-  Sliders,
-  RefreshCw,
-  Sparkles,
-  ArrowRight,
-  TrendingUp,
+  MousePointerClick,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { sound } from '../utils/sound';
 import { Applicant, MitigationMethod } from '../types';
 import { TrustScoreModel } from '../model/trustScoreModel';
 import {
   MITIGATION_METHODS,
-  trainAndEvaluateMitigations,
   EvaluatedMitigations,
+  getMethodShortName,
 } from '../fairness/mitigation';
 import { findActionableCounterfactuals, ActionableCounterfactualOption } from '../explain/counterfactual';
 import { ExplainerBox } from '../components/ExplainerBox';
 import { TermsTooltip } from '../components/TermsTooltip';
+import { TradeoffScatter } from '../components/Charts';
 
 interface Case4MitigationProps {
   applicant: Applicant;
-  maria: Applicant;
-  trainSet: Applicant[];
-  testSet: Applicant[];
+  evaluations: EvaluatedMitigations;
   originalModel: TrustScoreModel;
   onSolveCase4: (chosenMethod: MitigationMethod['id']) => void;
   isSolved: boolean;
+  deployedMethod: MitigationMethod['id'] | null;
   onProceedToVerdict: () => void;
 }
 
 export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
   applicant,
-  maria,
-  trainSet,
-  testSet,
+  evaluations,
   originalModel,
   onSolveCase4,
   isSolved,
+  deployedMethod,
   onProceedToVerdict,
 }) => {
-  const [selectedMethodId, setSelectedMethodId] = useState<MitigationMethod['id']>('reweighing');
+  // The player must choose a fix: nothing is preselected
+  const [selectedMethodId, setSelectedMethodId] = useState<MitigationMethod['id'] | null>(deployedMethod);
   const [caseClosedStamp, setCaseClosedStamp] = useState(false);
+  const firstName = applicant.name.split(' ')[0];
 
-  // Train and evaluate all 3 mitigation models live against the test set for this applicant
-  const evaluations: EvaluatedMitigations = useMemo(() => {
-    return trainAndEvaluateMitigations(trainSet, testSet, applicant, originalModel);
-  }, [trainSet, testSet, applicant, originalModel]);
-
-  // Compute actionable counterfactuals under original model for this applicant
+  // Actionable counterfactuals under the original model, only if the applicant is rejected
+  const originalPred = useMemo(() => originalModel.predict(applicant), [originalModel, applicant]);
   const actionableCounterfactuals: ActionableCounterfactualOption[] = useMemo(() => {
     return findActionableCounterfactuals(applicant, originalModel);
   }, [applicant, originalModel]);
 
-  const activeResult = evaluations.results[selectedMethodId];
-  const activeModel = evaluations.models[selectedMethodId];
-  const applicantNewPred = activeModel.predict(applicant);
+  const activeResult = selectedMethodId ? evaluations.results[selectedMethodId] : null;
+  const activeModel = selectedMethodId ? evaluations.models[selectedMethodId] : null;
+  const applicantNewPred = activeModel ? activeModel.predict(applicant) : null;
+  const thresholds = evaluations.models.threshold_adjustment.groupThresholds;
 
   const handleSelectMethod = (id: MitigationMethod['id']) => {
     sound.playTypewriter();
     setSelectedMethodId(id);
+    setCaseClosedStamp(false);
   };
 
   const handleApplyFixAndCloseCase = () => {
+    if (!selectedMethodId) return;
     sound.playStamp();
     setCaseClosedStamp(true);
     setTimeout(() => {
@@ -73,6 +70,8 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
       onSolveCase4(selectedMethodId);
     }, 700);
   };
+
+  const canDeploy = !!selectedMethodId && selectedMethodId !== 'original' && selectedMethodId !== deployedMethod;
 
   return (
     <div className="max-w-7xl mx-auto py-6 px-4 space-y-6 animate-in fade-in">
@@ -93,40 +92,56 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
               Mitigation Workshop: Repairing TrustScore AI
             </h2>
             <p className="text-xs font-mono-num text-neutral-400">
-              Select an algorithm to retrain live and re-evaluate Maria Santos
+              Choose a fix, compare it live, and re-evaluate {applicant.name}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
-          {!isSolved ? (
+          {isSolved && deployedMethod && (
+            <span className="text-xs font-typewriter text-amber-300 flex items-center gap-1">
+              <CheckCircle className="w-4 h-4 text-emerald-400" />
+              <span>BADGE #4 WON • Deployed: {getMethodShortName(deployedMethod)}</span>
+            </span>
+          )}
+          {(!isSolved || canDeploy) && (
             <button
               onClick={handleApplyFixAndCloseCase}
-              className="px-5 py-2.5 bg-amber-600 hover:bg-amber-500 text-neutral-950 font-typewriter font-bold text-xs rounded shadow-lg flex items-center gap-1.5 transition-all hover:scale-102 cursor-pointer"
+              disabled={!canDeploy}
+              title={!selectedMethodId ? 'Pick one of the three fixes first' : undefined}
+              className="px-5 py-2.5 bg-amber-600 hover:bg-amber-500 disabled:bg-neutral-700 disabled:text-neutral-400 disabled:cursor-not-allowed text-neutral-950 font-typewriter font-bold text-xs rounded shadow-lg flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <Award className="w-4 h-4" />
-              <span>Deploy Chosen Fix & Close Case</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-typewriter text-amber-300 flex items-center gap-1">
-                <CheckCircle className="w-4 h-4 text-emerald-400" />
-                <span>CASE 4 SOLVED: ALL 4 BADGES WON</span>
+              <span>
+                {!selectedMethodId || selectedMethodId === 'original'
+                  ? 'Choose a Fix to Deploy'
+                  : isSolved
+                  ? `Redeploy: ${getMethodShortName(selectedMethodId)}`
+                  : `Deploy ${getMethodShortName(selectedMethodId)} & Close Case`}
               </span>
-              <button
-                onClick={() => {
-                  sound.playPaperRustle();
-                  onProceedToVerdict();
-                }}
-                className="px-5 py-2 rounded bg-amber-600 hover:bg-amber-500 text-neutral-950 font-typewriter font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
-              >
-                <span>Read Final Case Report</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+            </button>
+          )}
+          {isSolved && (
+            <button
+              onClick={() => {
+                sound.playPaperRustle();
+                onProceedToVerdict();
+              }}
+              className="px-5 py-2 rounded bg-amber-600 hover:bg-amber-500 text-neutral-950 font-typewriter font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+            >
+              <span>Read Final Case Report</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
           )}
         </div>
       </div>
+
+      {!selectedMethodId && (
+        <div className="p-3 rounded-lg border border-amber-800/60 bg-amber-950/20 text-xs font-mono-num text-amber-200 flex items-center gap-2">
+          <MousePointerClick className="w-4 h-4 text-amber-400" />
+          <span>Pick one of the three fixes below. Its numbers are evaluated live on the same test set as the original model.</span>
+        </div>
+      )}
 
       {/* The 3 Mitigation Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -147,10 +162,10 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
             >
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-mono-num text-[10px] font-bold text-amber-400 uppercase tracking-widest px-2 py-0.5 rounded bg-amber-950/60 border border-amber-900/50">
+                  <span className="font-mono-num text-[0.625rem] font-bold text-amber-400 uppercase tracking-widest px-2 py-0.5 rounded bg-amber-950/60 border border-amber-900/50">
                     {method.category}
                   </span>
-                  <span className={`stamp text-[10px] px-1.5 py-0.5 ${
+                  <span className={`stamp text-[0.625rem] px-1.5 py-0.5 ${
                     passes80 ? 'stamp-approved' : 'stamp-rejected'
                   }`}>
                     DI: {res.disparateImpact.toFixed(2)} {passes80 ? '✓' : '✗'}
@@ -163,6 +178,11 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
                 <p className="text-xs text-neutral-400 font-sans leading-relaxed mb-3">
                   {method.description}
                 </p>
+                {method.id === 'threshold_adjustment' && (
+                  <p className="text-[0.6875rem] font-mono-num text-amber-300">
+                    Cutoffs found by search: Group A {thresholds['Group A'].toFixed(2)} • Group B {thresholds['Group B'].toFixed(2)}
+                  </p>
+                )}
               </div>
 
               <div className="mt-4 pt-3 border-t border-neutral-800/80 space-y-2 text-xs font-mono-num">
@@ -177,14 +197,14 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-neutral-500">Maria's Outcome:</span>
-                  <span className={`font-bold ${res.mariaApproved ? 'text-teal-400' : 'text-rose-400'}`}>
-                    {res.mariaApproved ? 'APPROVED (Score ' + res.mariaScore.toFixed(2) + ')' : 'REJECTED (Score ' + res.mariaScore.toFixed(2) + ')'}
+                  <span className="text-neutral-500">{firstName}'s Outcome:</span>
+                  <span className={`font-bold ${res.subjectApproved ? 'text-teal-400' : 'text-rose-400'}`}>
+                    {res.subjectApproved ? 'APPROVED' : 'REJECTED'} (Score {res.subjectScore.toFixed(2)})
                   </span>
                 </div>
 
-                <div className="mt-2 p-2 bg-neutral-900/60 rounded text-[11px] text-neutral-400 font-sans italic">
-                  {method.tradeoffNote}
+                <div className="mt-2 p-2 bg-neutral-900/60 rounded text-[0.6875rem] text-neutral-400 font-sans italic">
+                  {evaluations.notes[method.id]}
                 </div>
               </div>
             </div>
@@ -201,7 +221,7 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
               Model Trade-Off Matrix (Live Evaluated on Test Set)
             </h3>
             <span className="text-xs font-mono-num text-neutral-400">
-              All numbers computed synchronously from seed 7
+              All numbers computed from seed 7
             </span>
           </div>
 
@@ -213,7 +233,7 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
                   <th className="py-2">Accuracy vs Repaid</th>
                   <th className="py-2">Disparate Impact</th>
                   <th className="py-2">Equal Opp (TPR Gap)</th>
-                  <th className="py-2">Maria Santos</th>
+                  <th className="py-2">{applicant.name}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-800">
@@ -225,7 +245,8 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
                   return (
                     <tr
                       key={m.id}
-                      className={`transition-colors ${
+                      onClick={() => handleSelectMethod(m.id)}
+                      className={`transition-colors cursor-pointer ${
                         isCur ? 'bg-amber-950/20 font-bold text-white' : 'hover:bg-neutral-800/40'
                       }`}
                     >
@@ -237,9 +258,9 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
                       <td className={`py-2.5 ${diPass ? 'text-teal-400' : 'text-rose-400'}`}>
                         {r.disparateImpact.toFixed(2)} {diPass ? '✓' : '✗'}
                       </td>
-                      <td className="py-2.5">{(r.equalOpportunityDiff * 100).toFixed(1)}%</td>
-                      <td className={`py-2.5 ${r.mariaApproved ? 'text-teal-400' : 'text-rose-400'}`}>
-                        {r.mariaApproved ? 'APPROVED' : 'REJECTED'} ({r.mariaScore.toFixed(2)})
+                      <td className="py-2.5">{r.equalOpportunityDiff >= 0 ? '+' : '-'}{Math.abs(r.equalOpportunityDiff * 100).toFixed(1)} pts</td>
+                      <td className={`py-2.5 ${r.subjectApproved ? 'text-teal-400' : 'text-rose-400'}`}>
+                        {r.subjectApproved ? 'APPROVED' : 'REJECTED'} ({r.subjectScore.toFixed(2)})
                       </td>
                     </tr>
                   );
@@ -248,129 +269,119 @@ export const Case4Mitigation: React.FC<Case4MitigationProps> = ({
             </table>
           </div>
 
-          {/* Scatter Plot Visualizer: Accuracy (X) vs Disparate Impact (Y) */}
+          {/* Scatter Plot: Accuracy (X) vs Disparate Impact (Y), axes fitted to the live numbers */}
           <div className="mt-4 pt-4 border-t border-neutral-800">
             <span className="text-xs font-typewriter text-neutral-300 uppercase block mb-3">
-              Fairness-Accuracy Pareto Frontier:
+              Fairness-Accuracy Trade-Off (click a point to select it):
             </span>
-            <div className="relative h-44 bg-[#121316] rounded border border-neutral-800 p-4 flex flex-col justify-between">
-              {/* 0.80 Four-Fifths Reference Line */}
-              <div
-                className="absolute left-0 right-0 border-t-2 border-dashed border-teal-500/70 z-10"
-                style={{ bottom: '66%' }}
-              >
-                <span className="absolute right-3 -top-5 text-[10px] font-mono-num text-teal-400">
-                  Target: 0.80 Disparate Impact Line (EEOC Compliance)
-                </span>
-              </div>
-
-              {/* Plotted Points */}
-              <div className="relative w-full h-full">
-                {MITIGATION_METHODS.map((m) => {
-                  const r = evaluations.results[m.id];
-                  // Map accuracy ~0.76..0.84 to X% and DI ~0.55..1.00 to Y%
-                  const xPct = Math.min(90, Math.max(10, ((r.accuracy - 0.76) / 0.10) * 100));
-                  const yPct = Math.min(90, Math.max(10, ((r.disparateImpact - 0.55) / 0.45) * 100));
-                  const isSel = selectedMethodId === m.id;
-
-                  return (
-                    <div
-                      key={m.id}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 group cursor-pointer"
-                      style={{ left: `${xPct}%`, bottom: `${yPct}%` }}
-                      onClick={() => handleSelectMethod(m.id)}
-                    >
-                      <div
-                        className={`w-4 h-4 rounded-full border-2 transition-transform group-hover:scale-125 ${
-                          isSel
-                            ? 'bg-amber-400 border-white ring-4 ring-amber-400/40 shadow-lg'
-                            : r.disparateImpact >= 0.80
-                            ? 'bg-teal-500 border-teal-200'
-                            : 'bg-rose-500 border-rose-200'
-                        }`}
-                      />
-                      <span className="text-[10px] font-typewriter text-neutral-300 bg-black/80 px-1 rounded whitespace-nowrap">
-                        {m.id === 'original' ? 'Baseline' : m.id === 'drop_zip' ? 'Drop Zip' : m.id === 'reweighing' ? 'Reweighed' : 'Dual Thresh'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex justify-between text-[10px] font-mono-num text-neutral-500 border-t border-neutral-800 pt-1">
-                <span>Lower Accuracy (76%)</span>
-                <span>Accuracy Frontier</span>
-                <span>Higher Accuracy (86%)</span>
-              </div>
+            <div className="bg-[#121316] rounded border border-neutral-800 p-2">
+              <TradeoffScatter
+                points={MITIGATION_METHODS.map(m => ({
+                  id: m.id,
+                  label: getMethodShortName(m.id),
+                  x: evaluations.results[m.id].accuracy,
+                  y: evaluations.results[m.id].disparateImpact,
+                  selected: selectedMethodId === m.id,
+                }))}
+                onSelect={(id) => handleSelectMethod(id as MitigationMethod['id'])}
+              />
             </div>
           </div>
         </div>
 
-        {/* Maria Re-Check & Actionable Counterfactuals */}
+        {/* Applicant Re-Check & Actionable Counterfactuals */}
         <div className="space-y-4">
-          {/* Maria Re-Evaluation Card */}
+          {/* Re-Evaluation Card */}
           <div className="manila-card p-5 rounded-md border-2 border-[#DECFA5] relative shadow-xl">
-            {caseClosedStamp && (
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none animate-in zoom-in-75 duration-200">
-                <div className="stamp stamp-closed font-bold uppercase tracking-widest">
-                  CASE CLOSED
-                </div>
-              </div>
-            )}
+            <AnimatePresence>
+              {caseClosedStamp && (
+                <motion.div
+                  initial={{ scale: 3, opacity: 0, rotate: -25 }}
+                  animate={{ scale: 1, opacity: 1, rotate: -8 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 500, damping: 15 }}
+                  className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none"
+                >
+                  <div className="stamp stamp-closed font-bold uppercase tracking-widest">
+                    CASE CLOSED
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <div className="flex items-center justify-between border-b border-neutral-400 pb-2 mb-3">
               <span className="font-typewriter text-xs font-bold text-neutral-900 uppercase">
                 {applicant.name}'s Re-Evaluation
               </span>
-              <div className={`stamp text-xs px-2 py-0.5 ${
-                applicantNewPred.approved ? 'stamp-approved' : 'stamp-rejected'
-              }`}>
-                {applicantNewPred.approved ? 'APPROVED' : 'REJECTED'}
-              </div>
+              {applicantNewPred && (
+                <div className={`stamp text-xs px-2 py-0.5 ${
+                  applicantNewPred.approved ? 'stamp-approved' : 'stamp-rejected'
+                }`}>
+                  {applicantNewPred.decision}
+                </div>
+              )}
             </div>
 
-            <div className="bg-[#DECFA5] p-3 rounded border border-neutral-400 mb-3 text-center">
-              <span className="font-typewriter text-[11px] font-bold text-neutral-800 block">
-                Score under {activeResult.methodId}:
-              </span>
-              <div className="font-mono-num text-3xl font-black text-neutral-900 my-1">
-                {applicantNewPred.score.toFixed(2)}
-              </div>
-              <span className="text-[11px] font-mono-num text-neutral-700">
-                {applicantNewPred.approved
-                  ? '✓ Exceeds threshold requirements'
-                  : '✗ Still below cutoff under this method'}
-              </span>
-            </div>
+            {applicantNewPred && activeResult ? (
+              <>
+                <div className="bg-[#DECFA5] p-3 rounded border border-neutral-400 mb-3 text-center">
+                  <span className="font-typewriter text-[0.6875rem] font-bold text-neutral-800 block">
+                    Score under {getMethodShortName(activeResult.methodId)}:
+                  </span>
+                  <div className="font-mono-num text-3xl font-black text-neutral-900 my-1">
+                    {applicantNewPred.score.toFixed(2)}
+                  </div>
+                  <span className="text-[0.6875rem] font-mono-num text-neutral-700">
+                    Cutoff for {applicant.group}: {activeModel!.groupThresholds[applicant.group].toFixed(2)} •{' '}
+                    {applicantNewPred.approved ? '✓ meets the cutoff' : '✗ still below the cutoff'}
+                  </span>
+                </div>
 
-            <p className="text-xs text-neutral-800 font-sans leading-relaxed">
-              Under <span className="font-bold">{selectedMethodId === 'reweighing' ? 'Reweighing' : selectedMethodId === 'threshold_adjustment' ? 'Threshold Calibration' : 'Drop Zip'}</span>, {applicant.name} is evaluated under fair algorithmic standards that counteract systemic bias.
-            </p>
+                <p className="text-xs text-neutral-800 font-sans leading-relaxed">
+                  Original model: {originalPred.decision} ({originalPred.score.toFixed(2)}). Under{' '}
+                  <span className="font-bold">{getMethodShortName(activeResult.methodId)}</span>: {applicantNewPred.decision} ({applicantNewPred.score.toFixed(2)}).{' '}
+                  {!originalPred.approved && applicantNewPred.approved
+                    ? `This fix reverses ${firstName}'s rejection.`
+                    : !originalPred.approved
+                    ? `This fix does not change ${firstName}'s outcome.`
+                    : ''}
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-neutral-700 font-sans">
+                Select a fix to see how {firstName} would be scored under it. Original model: {originalPred.decision} ({originalPred.score.toFixed(2)}).
+              </p>
+            )}
           </div>
 
           {/* Actionable Counterfactuals Under Original Model */}
-          <div className="p-4 bg-[#181a20] border border-neutral-800 rounded-lg shadow-md space-y-2.5">
-            <span className="font-typewriter text-xs font-bold text-amber-200 block uppercase">
-              Actionable <TermsTooltip term="counterfactual" /> Options:
-            </span>
-            <p className="text-[11px] text-neutral-400 font-sans leading-tight">
-              What would {applicant.name} have needed to overcome the original biased model on their own?
-            </p>
+          {!originalPred.approved && (
+            <div className="p-4 bg-[#181a20] border border-neutral-800 rounded-lg shadow-md space-y-2.5">
+              <span className="font-typewriter text-xs font-bold text-amber-200 block uppercase">
+                Actionable <TermsTooltip term="counterfactual" /> Options:
+              </span>
+              <p className="text-[0.6875rem] text-neutral-400 font-sans leading-tight">
+                The smallest single change {firstName} could make to get approved by the original model (group, age and zip code are never changed). Easiest first.
+              </p>
 
-            <div className="space-y-2 mt-2">
-              {actionableCounterfactuals.map((cf, i) => (
-                <div key={i} className="p-2 rounded bg-neutral-900 border border-neutral-800 text-xs font-mono-num">
-                  <div className="flex justify-between text-neutral-300">
-                    <span className="font-bold text-amber-400">{cf.featureName}</span>
-                    <span className="text-[10px] text-neutral-500">{cf.feasibility}</span>
+              <div className="space-y-2 mt-2">
+                {actionableCounterfactuals.length === 0 && (
+                  <div className="text-[0.6875rem] text-neutral-500 font-mono-num">No single realistic change reaches approval.</div>
+                )}
+                {actionableCounterfactuals.map((cf, i) => (
+                  <div key={i} className={`p-2 rounded border text-xs font-mono-num ${i === 0 ? 'bg-teal-950/20 border-teal-800/60' : 'bg-neutral-900 border-neutral-800'}`}>
+                    <div className="flex justify-between text-neutral-300">
+                      <span className="font-bold text-amber-400">{i === 0 ? '★ ' : ''}{cf.featureName}</span>
+                      <span className="text-[0.625rem] text-neutral-500">{cf.feasibility} • new score {cf.newScore.toFixed(2)}</span>
+                    </div>
+                    <div className="text-[0.6875rem] text-neutral-400 mt-1">
+                      {cf.changeDescription}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-neutral-400 mt-1">
-                    {cf.changeDescription}
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
