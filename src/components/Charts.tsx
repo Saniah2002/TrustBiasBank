@@ -232,12 +232,39 @@ export const TradeoffScatter: React.FC<{ points: ScatterPoint[]; onSelect?: (id:
 /* 80% rule needle gauge                                               */
 /* ------------------------------------------------------------------ */
 
-export const NeedleGauge: React.FC<{ value: number; min?: number; max?: number; threshold?: number }> = ({
-  value,
+/** Smoothly tweens a number toward its target (ease-out), for needles that swing instead of jumping */
+export function useTweenedNumber(target: number, durationMs = 900): number {
+  const [current, setCurrent] = React.useState(target);
+  const fromRef = React.useRef(target);
+  React.useEffect(() => {
+    const from = fromRef.current;
+    if (from === target) return;
+    let raf = 0;
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs);
+      // ease-out with a small overshoot, like a real meter needle settling
+      const eased = 1 - Math.pow(1 - t, 3) + Math.sin(t * Math.PI) * 0.06 * (1 - t);
+      const v = from + (target - from) * eased;
+      fromRef.current = v;
+      setCurrent(v);
+      if (t < 1) raf = requestAnimationFrame(step);
+      else fromRef.current = target;
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, durationMs]);
+  return current;
+}
+
+export const NeedleGauge: React.FC<{ value: number; guess?: number | null; min?: number; max?: number; threshold?: number }> = ({
+  value: targetValue,
+  guess = null,
   min = 0.4,
   max = 1.2,
   threshold = 0.8,
 }) => {
+  const value = useTweenedNumber(targetValue);
   const W = 240;
   const H = 140;
   const cx = W / 2;
@@ -261,6 +288,12 @@ export const NeedleGauge: React.FC<{ value: number; min?: number; max?: number; 
       {arc(threshold, max, '#0f766e')}
       <line x1={tx1} y1={ty1} x2={tx2} y2={ty2} stroke="#fff" strokeWidth={2} />
       <text x={tx2} y={ty2 - 4} textAnchor="middle" fontSize="10" fill="#e5e5e5" fontFamily="monospace">0.80</text>
+      {guess !== null && (
+        <g opacity={0.7}>
+          <line x1={cx} y1={cy} x2={pt(guess, r - 18)[0]} y2={pt(guess, r - 18)[1]} stroke="#e5e5e5" strokeWidth={2} strokeDasharray="4 3" strokeLinecap="round" />
+          <text x={pt(guess, r + 2)[0]} y={pt(guess, r + 2)[1] - 2} textAnchor="middle" fontSize="8" fill="#e5e5e5" fontFamily="monospace">you</text>
+        </g>
+      )}
       <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="#fbbf24" strokeWidth={4} strokeLinecap="round" />
       <circle cx={cx} cy={cy} r={7} fill="#fbbf24" />
       <text x={pt(min, r)[0]} y={cy + 14} textAnchor="middle" fontSize="9" fill="#737373" fontFamily="monospace">{min.toFixed(1)}</text>
